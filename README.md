@@ -21,7 +21,7 @@ my-game/
 To add it to a new game:
 
 ```sh
-git submodule add https://github.com/dgeisert/story-machine-characters.git lib/characters
+git submodule add https://github.com/dgeisert/dg-characters.git lib/characters
 git commit -m "Add the character package"
 ```
 
