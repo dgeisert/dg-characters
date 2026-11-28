@@ -1,0 +1,10 @@
+{
+  "name": "story-machine-characters",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sculpted, dressed low-poly people for three.js games: bodies, faces, hats, expressions, lip-sync, moods, the people rig and its animation library. Shared by Story Machine's games as a git submodule at lib/characters/.",
+  "exports": { "./*": "./src/*" },
+  "peerDependencies": { "three": "*" },
+  "scripts": { "selftest": "node tools/selftest.mjs" }
+}

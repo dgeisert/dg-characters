@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Character package — viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #e9dcc0; font: 14px Georgia, serif; color: #3a2418; overflow: hidden; }
+  #ui { position: fixed; top: 10px; left: 10px; background: #fbf2dc; border: 2px solid #3a2418; border-radius: 6px; padding: 8px 10px; display: flex; gap: 8px; align-items: center; }
+  select, button { font: inherit; }
+</style>
+</head>
+<body>
+<!-- A smoke test for the package on its own: no game modules, only lib/characters/src. Open it from any game that has
+     the package at lib/characters/ (e.g. http://localhost:8080/lib/characters/examples/viewer.html). -->
+<div id="ui">
+  <select id="who"><option value="man">Man</option><option value="woman">Woman</option><option value="dress">Woman, dress + hat</option></select>
+  <select id="clip"></select>
+  <span id="info"></span>
+</div>
+<script type="module">
+import * as THREE from '../src/three.js';
+import { makePerson } from '../src/people.js';
+import { Animator, CLIPS, CLIP_IDS } from '../src/anims.js';
+
+const LOOKS = { man: {}, woman: { fem: true }, dress: { fem: true, legs: 'dress', hat: 'fedora' } };
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight); renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#e9dcc0');
+const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
+scene.add(new THREE.HemisphereLight('#fff6e0', '#8a6a50', 1.6));
+const sun = new THREE.DirectionalLight('#ffffff', 2.2); sun.position.set(3, 6, 4); sun.castShadow = true; scene.add(sun);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(4, 48), new THREE.MeshLambertMaterial({ color: '#d9c49a' }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+const $ = (id) => document.getElementById(id);
+for (const id of CLIP_IDS) $('clip').add(new Option(`${CLIPS[id].name || id} (${CLIPS[id].cat || ''})`, id));
+$('clip').value = 'walk';
+let person = null, anim = null;
+function rebuild() {
+  if (person) scene.remove(person);
+  const t0 = performance.now();
+  person = makePerson(LOOKS[$('who').value], mat);
+  person.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  scene.add(person);
+  anim = new Animator(person, mat, {});
+  anim.play($('clip').value);
+  $('info').textContent = `built in ${Math.round(performance.now() - t0)} ms`;
+}
+$('who').onchange = rebuild; $('clip').onchange = () => anim.play($('clip').value);
+rebuild();
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
+let last = performance.now(), yaw = 0.6;
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; yaw += dt * 0.25;
+  anim.update(dt);
+  // clips with root motion (walk, run…) carry the person off: bring them back now and then, and follow them
+  if (person.position.length() > 3) person.position.set(0, 0, 0);
+  const at = person.position;
+  cam.position.set(at.x + Math.sin(yaw) * 5, 1.6, at.z + Math.cos(yaw) * 5); cam.lookAt(at.x, 0.95, at.z);
+  renderer.render(scene, cam);
+});
+window.__ok = true;
+</script>
+</body>
+</html>
