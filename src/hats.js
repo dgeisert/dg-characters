@@ -46,6 +46,11 @@ const FIT = {
   helmet: { base: 0.745, rin: 0.116, rz: 0.12, z0: -0.006, up: 0.36 }, beanie: { base: 0.745, rin: 0.116, rz: 0.12, z0: -0.006, up: 0.34 },
   pillbox: { base: 0.803, rin: 0.072, rz: 0.072, z0: 0.02, up: 0.86, perch: true, tilt: [0, 0, -0.2] },
   patrol: { base: 0.775, rin: 0.113, rz: 0.118, up: 0.4, tallMax: 1.25 }, garrison: { base: 0.79, rin: 0.112, rz: 0.12, up: 0.66, fixed: true, tilt: [0, 0, -0.14] },
+  // CozyHearth's (src/art/gear.js): a wizard's hat, a nasal helm, a kettle hat, a feathered cap, a circlet, a crown, a mail coif
+  wizard: { base: 0.78, rin: 0.112, rz: 0.118, up: 0.42, tilt: [-0.05, 0, 0] }, nasal: { base: 0.745, rin: 0.116, rz: 0.12, z0: -0.006, up: 0.36 },
+  kettle: { base: 0.745, rin: 0.116, rz: 0.12, z0: -0.006, up: 0.4 }, feathercap: { base: 0.775, rin: 0.112, rz: 0.122, z0: 0.004, up: 0.45, tilt: [0.04, 0, -0.08] },
+  dwarfhelm: { base: 0.745, rin: 0.116, rz: 0.12, z0: -0.006, up: 0.38 },
+  circlet: { base: 0.78, rin: 0.113, rz: 0.12, up: 0.34 }, crown: { base: 0.78, rin: 0.113, rz: 0.12, up: 0.42 }, coif: { wrap: true },
   headscarf: { wrap: true }, hood: { wrap: true }, wimple: { wrap: true }, bandana: { wrap: true }, turban: { wrap: true },
 };
 export const HATS = Object.keys(FIT);
@@ -129,6 +134,39 @@ function shape(k, h, hc, band) {
     k.loft(secs, ce);
     k.sphere(0.007, '#e0b048', 0.096, 0.815, 0.07, 0.4, 1, 1, 0.5); // the badge
   } else if (h === 'beret') k.sphere(0.12, hc || '#2a2a3a', 0.0, 0.8, -0.005, 1.05, 0.35, 1.05, 1.1);
+  else if (h === 'wizard') { // a tall soft cone, the tip flopped over, a broad brim, a band
+    const c = hc || '#3a3a7a', bd = band || '#d8a830';
+    k.lathe([[0.001, 0.786], [0.12, 0.786], [0.21, 0.79], [0.25, 0.8], [0.252, 0.792], [0.21, 0.782], [0.12, 0.778], [0.001, 0.778]], c, 0, 0, 0, o());
+    k.lathe([[0.112, 0.78], [0.095, 0.86], [0.07, 0.95], [0.045, 1.03], [0.02, 1.09], [0.001, 1.11]], c, 0, 0, 0, o());
+    k.limb([0, 1.1, 0], [0.04, 1.14, -0.05], 0.018, 0.006, c, 0.8); k.sphere(0.012, bd, 0.045, 1.14, -0.055, 1, 1, 1, 0.5);
+    k.lathe([[0.1135, 0.786], [0.108, 0.82]], bd, 0, 0, 0, o());
+    for (let i = 0; i < 5; i++) { const a = i * 1.3, y = 0.86 + i * 0.045, r = 0.1 - i * 0.012; k.sphere(0.008, bd, Math.sin(a) * r, y, Math.cos(a) * r, 1, 1, 0.5, 0.5); } // stars
+  } else if (h === 'nasal' || h === 'kettle') { // a conical steel cap with a nose guard, or a round one with a wide brim
+    const c = hc || '#a8acb0';
+    if (h === 'nasal') { k.lathe([[0.118, 0.745], [0.116, 0.8], [0.09, 0.86], [0.04, 0.9], [0.001, 0.915]], c, 0, 0, -0.006, o()); k.box(0.018, 0.075, 0.012, c, 0, 0.72, 0.112); }
+    else { k.sphere(0.118, c, 0, 0.745, -0.006, 1, 0.88, 1.04, 1.2); k.lathe([[0.001, 0.755], [0.14, 0.75], [0.165, 0.735], [0.167, 0.727], [0.14, 0.742], [0.001, 0.747]], c, 0, 0, -0.006, { ...o(), sz: 1.04 }); }
+    k.lathe([[0.1195, 0.745], [0.119, 0.765]], band || tint(c, 0.8), 0, 0, -0.006, { ...o(), sz: 1.04 });
+    if (h === 'nasal') k.lathe([[0.006, 0.88], [0.005, 0.91], [0.002, 0.925]], tint(c, 0.85), 0, 0, -0.006, o()); // a knop at the point
+  } else if (h === 'dwarfhelm') { // a dwarf's helm: a round steel cap, banded and ridged in brass, a nasal and cheek plates
+    const c = hc || '#8f949a', bd = band || '#b88a3a';
+    k.sphere(0.121, c, 0, 0.745, -0.006, 1, 0.95, 1.04, 1.2);
+    k.lathe([[0.1225, 0.738], [0.1245, 0.757], [0.1225, 0.776]], bd, 0, 0, -0.006, { ...o(), sz: 1.04 });
+    k.torus(0.119, 0.008, bd, 0, 0.75, -0.006, 0, Math.PI / 2, 0, Math.PI, 1);
+    k.box(0.022, 0.09, 0.012, bd, 0, 0.712, 0.117);
+    for (const s of [-1, 1]) { k.rbox(0.012, 0.09, 0.062, 0.004, c, s * 0.113, 0.702, 0.034, 0, 0, -s * 0.08); k.rbox(0.014, 0.014, 0.066, 0.004, bd, s * 0.114, 0.658, 0.034); }
+    for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * Math.PI * 2; k.sphere(0.008, tint(bd, 1.2), Math.sin(a) * 0.126, 0.757, -0.006 + Math.cos(a) * 0.131, 1, 1, 1, 0.5); }
+    k.lathe([[0.012, 0.862], [0.009, 0.885], [0.002, 0.9]], bd, 0, 0, -0.006, o());
+  } else if (h === 'feathercap') { // a hunter's cap: a crown peaked at the front, the brim turned up behind, a long feather
+    const c = hc || '#3f6a30', ft = band || '#c83a2a';
+    k.sphere(0.114, c, 0, 0.775, 0.0, 1, 0.55, 1.12, 1.2); k.sphere(0.09, tint(c, 0.85), 0, 0.79, -0.03, 1.3, 0.3, 1.2, 1, 0.3, 0, 0);
+    k.limb([0, 0.79, 0.12], [0, 0.8, 0.16], 0.03, 0.002, c, 0.8, 0.3);
+    k.sphere(0.012, ft, 0.08, 0.86, -0.06, 0.5, 6, 1.4, 0.8, -0.9, 0, -0.5);
+  } else if (h === 'circlet' || h === 'crown') { // a band of gold; a crown has points, both a gem at the brow
+    const c = hc || '#d8a830', gem = band && band !== c ? band : '#c8202a';
+    k.lathe([[0.113, 0.778], [0.114, 0.79], [0.113, 0.8]], c, 0, 0, 0, o());
+    if (h === 'crown') { k.lathe([[0.112, 0.796], [0.113, 0.83]], c, 0, 0, 0, o()); for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; k.limb([Math.sin(a) * 0.113, 0.825, Math.cos(a) * 0.113], [Math.sin(a) * 0.116, 0.87, Math.cos(a) * 0.116], 0.012, 0.003, c, 0.6); k.sphere(0.006, c, Math.sin(a) * 0.116, 0.872, Math.cos(a) * 0.116, 1, 1, 1, 0.5); } }
+    k.sphere(0.012, gem, 0, 0.8, 0.118, 1, 1.2, 0.6, 0.6);
+  }
   else if (h === 'toque') { // a chef's whites: a stiff band, a tall pleated crown puffing out over it at the top
     const c = hc || '#f4f2ec';
     k.lathe([[0.1, 0.79], [0.1, 0.845]], c, 0, 0, 0, o());
@@ -145,11 +183,11 @@ function shape(k, h, hc, band) {
 }
 // a wrap round the whole head, built round a unit cranium (centre at the origin, radius 1): the face left open
 function wrap(k, h, hc, HL) {
-  const c = hc || (h === 'wimple' ? '#f0ece0' : h === 'hood' ? '#3a4a8a' : h === 'turban' ? '#2f6f74' : '#c86a2a'), seg = k.st.smooth ? 1 : 0.6;
+  const c = hc || (h === 'coif' ? '#a8acb0' : h === 'wimple' ? '#f0ece0' : h === 'hood' ? '#3a4a8a' : h === 'turban' ? '#2f6f74' : '#c86a2a'), seg = k.st.smooth ? 1 : 0.6;
   const piece = (col, ph0, phL, th0, thL) => k.add(new THREE.SphereGeometry(1, Math.max(8, Math.round(32 * seg * phL / 6.28)), Math.max(4, Math.round(18 * seg * thL / 3.14)), ph0, phL, th0, thL), col, 0, 0, 0, 0, 0, 0, 1.02, 1.02, 1.02);
   const OPEN = h === 'bandana' ? 1.15 : 0.95; // how far round the face stays open, each way from the front
   // HL: the hairline, as an angle down from the top; the cloth comes down the back and sides to `deep`
-  const deep = h === 'bandana' ? 2.2 : h === 'turban' ? 2.45 : h === 'wimple' || h === 'hood' ? 3.0 : 2.75;
+  const deep = h === 'bandana' ? 2.2 : h === 'turban' ? 2.45 : h === 'wimple' || h === 'hood' || h === 'coif' ? 3.0 : 2.75;
   piece(c, 0, Math.PI * 2, 0, HL);                                                                     // over the crown to the hairline
   piece(c, Math.PI / 2 + OPEN, Math.PI * 2 - 2 * OPEN, HL - 0.02, deep - HL);                           // down the back and the sides
   if (h === 'turban') { for (let i = 0; i < 3; i++) k.torus(0.92 - i * 0.07, 0.15, c === hc ? c : tint(c, 1 - i * 0.07), 0, 0.3 + i * 0.2, -0.06, Math.PI / 2 - 0.3, 0, (i - 1) * 0.3, Math.PI * 2, 0.8); k.sphere(0.2, tint(c, 1.15), 0, 0.45, 0.92, 1, 1, 0.7, 0.6); return; }

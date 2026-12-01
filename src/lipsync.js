@@ -15,6 +15,12 @@
 // Text with no audio (typed dialogue) goes through the same tracks from spelling rules (TextLipSync); a microphone
 // goes through the same per-frame reading live (LiveLipSync).
 //
+// Keeping the mouth on the sound: an audio context's currentTime is the sound being worked out, which reaches the ears
+// only after the output's latency (10–40 ms on speakers, 150–300 ms on Bluetooth), so a clip is read at the time being
+// heard (heardTime), and a live reading of something being played (LiveLipSync { heard: true }) is held back by the
+// same. A line said by the browser's speech synthesis is mouthed from its text, started when the voice starts and put
+// back in step at each word the voice reports (Talker.sayUtterance).
+//
 //   const clip = await LipSync.load(ctx, urlOrArrayBuffer);
 //   const s = clip.at(t);        // { mouth: { jaw, wide, round, press, tuck, part, tongue, tongueOut }, vis, open, wide, emph, level }
 //   const talker = new Talker(faceRig, headGroup); talker.say(clip, ctx); talker.sayText('Hola, guapo.'); talker.update(dt)
@@ -26,6 +32,24 @@ import { Gaze } from './gaze.js';
 const FPS = 100, N = 1024, NV = VISEME_NAMES.length, VI = Object.fromEntries(VISEME_NAMES.map((n, i) => [n, i]));
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const TURN_YAW = 1.2, TURN_PITCH = 0.4; // how far a head turns on the neck to look at something (~70° round, ~23° up or down)
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+
+// the audio context's time as it is being heard right now (see the top): from the output's own timestamp where the
+// browser gives one, else currentTime less the latencies it reports
+export function heardTime(ctx) {
+  if (ctx.getOutputTimestamp) {
+    try {
+      const o = ctx.getOutputTimestamp();
+      if (o && o.contextTime > 0 && o.performanceTime > 0 && typeof performance !== 'undefined') {
+        const t = o.contextTime + (performance.now() - o.performanceTime) / 1000;
+        if (t > ctx.currentTime - 1) return Math.min(t, ctx.currentTime);
+      }
+    } catch (e) { /* not this browser */ }
+  }
+  return ctx.currentTime - (ctx.outputLatency || 0) - (ctx.baseLatency || 0);
+}
+// how far behind the sound being worked out the sound being heard is, in seconds
+export const outputLag = (ctx) => Math.max(0, Math.min(1, ctx.currentTime - heardTime(ctx)));
 
 function fft(re, im) { // in-place radix-2
   const n = re.length;
@@ -229,9 +253,10 @@ export class LipSync extends MouthTrack {
 export class TextLipSync extends MouthTrack {
   constructor(text, o = {}) {
     super();
-    const seq = textToVisemes(text, o);
+    const marks = [], seq = textToVisemes(text, { ...o, marks });
     let total = seq.reduce((a, s) => a + s.d, 0);
     const k = o.duration ? o.duration / total : 1; total *= k;
+    this.marks = Float32Array.from(marks, (m) => m * k); this.chars = String(text).length;
     const frames = Math.max(2, Math.ceil(total * FPS) + 2), V = VISEME_NAMES.map(() => new Float32Array(frames)), level = new Float32Array(frames), emph = new Float32Array(frames);
     let t = 0;
     for (const s of seq) {
@@ -243,16 +268,36 @@ export class TextLipSync extends MouthTrack {
     this.text = text; this.duration = total;
     this.finish(V, level, emph);
   }
+  // when the track reaches character i of the text (a speech synthesiser's word boundary: its charIndex)
+  timeAt(i) {
+    const M = this.marks, n = M.length - 1; if (n < 1) return 0;
+    const j = Math.round(clamp(i, 0, this.chars) * n / Math.max(1, this.chars)); // (the same index, unless the text changed length as it was read)
+    return M[Math.min(n, j)];
+  }
 }
 
-// live input: an AnalyserNode on a microphone (or any node); same reading, frame by frame, no look-ahead
+// live input: an AnalyserNode on a microphone (or any node); same reading, frame by frame, no look-ahead.
+// o.heard: the node is being played out loud (a voice line, not a microphone), so the reading is held back until the
+// sound it was taken from is heard (outputLag), less the reading's own lag (half the analyser's window) and the
+// mouth's easing (Talker), which already put it some 50 ms behind
+const LIVE_LAG = 0.05, REST = () => ({ mouth: mouthFrom({}), vis: 'rest', open: 0, wide: 0, emph: 0, level: 0 });
 export class LiveLipSync {
-  constructor(ctx, node) {
+  constructor(ctx, node, o = {}) {
+    this.ctx = ctx; this.heard = !!o.heard; this.hist = [];
     this.an = ctx.createAnalyser(); this.an.fftSize = 2048; this.an.smoothingTimeConstant = 0.3; node.connect(this.an);
     this.f = new Float32Array(1024); this.t = new Float32Array(2048); this.hz = ctx.sampleRate / 2048; this.sr = ctx.sampleRate;
     this.ref = 0.02; this.prev = 0; this.norm = { F1: 550, F2: 1600 }; this.voicedAgo = 99; this.w = new Float32Array(NV);
   }
   at() {
+    const r = this.read();
+    if (!this.heard) return r;
+    const lag = outputLag(this.ctx) - LIVE_LAG, H = this.hist;
+    if (lag < 0.005) { H.length = 0; return r; }
+    const t = now(), want = t - lag; H.push([t, r]);
+    while (H.length > 1 && H[1][0] <= want) H.shift();
+    return H[0][0] <= want ? H[0][1] : REST();
+  }
+  read() {
     this.an.getFloatTimeDomainData(this.t); this.an.getFloatFrequencyData(this.f);
     let e = 0; for (const v of this.t) e += v * v; const rms = Math.sqrt(e / this.t.length);
     this.ref = Math.max(this.ref * 0.999, rms * 0.9, 0.01);
@@ -272,6 +317,16 @@ export class LiveLipSync {
   }
 }
 
+// the browser's speechSynthesis.speak(u) (mouthed by Talker.sayUtterance) → resolves when the line has been said: when the voice ends, or, if it never says so, a
+// while after it should have (counted from when it started: a line may wait its turn behind another)
+export function utter(u, dur) {
+  return new Promise((ok) => {
+    let done = false, t = 0; const fin = () => { if (!done) { done = true; clearTimeout(t); ok(); } };
+    u.addEventListener('end', fin); u.addEventListener('error', fin);
+    u.addEventListener('start', () => { clearTimeout(t); t = setTimeout(fin, dur * 1000 + 2500); });
+    t = setTimeout(fin, dur * 1000 + 10000); speechSynthesis.speak(u);
+  });
+}
 // drives a face rig (facemesh.js, or the style lab's face.js) and its head: speech from a clip, a line of
 // text or live input, blinks, nods, brows, and the expressions (expressions.js):
 //   • a line's own timeline (say(…, ex) / sayText(text, { ex })), its times stretched to the line as it is actually said,
@@ -287,6 +342,7 @@ export class Talker {
     this.nextBlink = 1 + Math.random() * 2; this.blinkT = -1; this.t = 0; this.nod = 0; this.src = null; this.clip = null; this.live = null; this.text = null;
     this.hold = null; // a viseme name (or weights) to hold, for charts and posing
     this.lineEx = null; this.animExpr = null; this.ev = {}; this.lastLine = null; this.tailT = 0; this.lineT = 0;
+    this.textA = null; this.holdUntil = 0; // a text line runs on the wall clock from textA { wall, t } (not on the frames' dt, which a hitstop, slow motion or a slow frame would bend away from the voice) · holdUntil: waiting for the voice to start
     // where they're looking: a world point (THREE.Vector3) — you, in a conversation or close by — or null. The eyes go to it at once; the head
     // eases round towards it, but only as far as a neck turns (TURN_YAW / TURN_PITCH) — the eyes (facemesh.js setPose,
     // up to ±0.5 rad in their sockets) take it the rest of the way
@@ -304,9 +360,33 @@ export class Talker {
     return s;
   }
   // mouth a line with no audio (o: { lang, rate, duration }); returns the track (its .duration says how long it takes)
-  sayText(text, o = {}) { this.stop(); this.express(o.ex); this.text = text instanceof MouthTrack ? text : new TextLipSync(text, o); this.textT = 0; return this.text; }
+  sayText(text, o = {}) { this.stop(); this.express(o.ex); this.text = text instanceof MouthTrack ? text : new TextLipSync(text, o); this.textT = 0; this.textA = { wall: now(), t: 0 }; return this.text; }
+  // mouth a line the browser's speech synthesis is about to say (a SpeechSynthesisUtterance, before speechSynthesis.speak(u)).
+  // The mouth waits, shut, for the voice to start (it may be queued behind another line, or slow to load), is put back
+  // in step at each word the voice reports (boundary events: not every voice sends them; between them it keeps the pace
+  // the voice has shown), and closes when the voice ends. o: as sayText (o.duration: the guess at how long it takes;
+  // o.wait: how long to wait for the voice before mouthing on the guess anyway, 8 s). → the track
+  sayUtterance(u, o = {}) {
+    const track = this.sayText(o.track || u.text, o), S = { u, wall: null, rate: 1 }, mine = () => this.text === track && this.sync === S;
+    this.sync = S; this.textA = null; this.holdUntil = now() + (o.wait ?? 8);
+    const go = (again) => { if (S.wall === null || again) { S.wall = now(); this.holdUntil = 0; this.textT = 0; this.textA = { wall: S.wall, t: 0 }; } };
+    u.addEventListener('start', () => { if (mine()) go(true); }); // (even after giving up waiting: from the top, with the voice)
+    u.addEventListener('boundary', (e) => {
+      if (!mine() || (e.name && e.name !== 'word')) return;
+      go(); const tt = track.timeAt(e.charIndex || 0), el = now() - S.wall;
+      if (el > 0.3 && tt > 0.2) S.rate += (clamp(tt / el, 0.5, 2) - S.rate) * 0.6; // (the voice's pace against the guess, eased: one word is a rough measure)
+      this.textT = tt; this.textA = { wall: now(), t: tt }; // (back in step with the voice, from this word on)
+    });
+    u.addEventListener('end', () => { if (mine()) { this.text = null; this.sync = null; } });
+    u.addEventListener('error', (e) => {
+      if (!mine()) return;
+      if (e.error === 'interrupted' || e.error === 'canceled') { this.text = null; this.sync = null; }
+      else { this.sync = null; this.holdUntil = 0; if (!this.textA) this.textA = { wall: now(), t: 0 }; } // (no voice after all: mouth it on the guess, as with no sound)
+    });
+    return track;
+  }
   listen(live) { this.stop(); this.live = live; }
-  stop() { if (this.src) { try { this.src.stop(); } catch (e) {} } this.src = null; this.clip = null; this.live = null; this.text = null; this.lineEx = null; }
+  stop() { if (this.src) { try { this.src.stop(); } catch (e) {} } this.src = null; this.clip = null; this.live = null; this.text = null; this.lineEx = null; this.sync = null; this.textA = null; this.holdUntil = 0; }
   get speaking() { return !!(this.clip || this.live || this.text); }
   // t: optional clip time to show (scrubbing without playing)
   update(dt, t = null) {
@@ -314,8 +394,18 @@ export class Talker {
     this.t += dt;
     let s = null, lt = null, ld = 0; // (lt, ld: how far into the line, and how long it is)
     if (t !== null && this.scrub) { s = this.scrub.at(t); lt = t; ld = this.scrub.duration; }
-    else if (this.clip) { lt = this.ctx.currentTime - this.t0; ld = this.clip.duration; s = this.clip.at(lt); }
-    else if (this.text) { this.textT += dt; lt = this.textT; ld = this.text.duration; s = this.text.at(this.textT); if (this.textT > this.text.duration) this.text = null; }
+    else if (this.clip) { lt = heardTime(this.ctx) - this.t0; ld = this.clip.duration; s = this.clip.at(lt); } // (as it is heard, not as it is worked out)
+    else if (this.text) {
+      const S = this.sync, n = now();
+      if (this.holdUntil && n < this.holdUntil) { /* waiting for the voice: the mouth stays shut */ }
+      else {
+        if (!this.textA) { this.textA = { wall: this.holdUntil || n, t: this.textT || 0 }; if (S) S.wall = this.textA.wall - this.textA.t; } // (gave up waiting: on the guess, from the top — or a line handed over mid-way, talker.text / textT copied to a new Talker: from where it had got to)
+        this.holdUntil = 0;
+        this.textT = this.textA.t + (n - this.textA.wall) * (S ? S.rate : 1); lt = this.textT; ld = this.text.duration; s = this.text.at(this.textT);
+        // a voice that runs past the guess keeps the line (shut) until it ends, for a while
+        if (this.textT > this.text.duration + (S ? 3 : 0)) { this.text = null; this.sync = null; }
+      }
+    }
     else if (this.live) s = this.live.at();
     if (this.hold) s = { mouth: mouthFrom(typeof this.hold === 'string' ? { [this.hold]: 1 } : this.hold), emph: 0, level: 0 };
     if (!s) s = { mouth: mouthFrom({}), emph: 0, level: 0 };
