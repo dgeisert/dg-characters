@@ -39,6 +39,8 @@ anim.update(dt);
 ```
 
 `examples/viewer.html` is a small working example. Serve the game and open `/lib/characters/examples/viewer.html`.
+`examples/strip.html` lays one cycle of a gait or a clip out frame by frame against a ground grid, for checking that
+feet stay planted (`strip.html?mode=walk&v=1.4`, `strip.html?clip=sneak`).
 
 ## What a game plugs in
 
@@ -54,6 +56,7 @@ anything is built. Rum, Smoke & Lead does this in `src/game/anims.js`, `src/game
 | `configureProps({ palette, weaponGeometry })` | `animprops.js` | the props' colours (`PAL` keys); `weaponGeometry(id)` → a `BufferGeometry` for the held weapons (`m1911`, `m10`, `thompson`, `rifle`, `knife`, `machete`, `molotov`, `bat`, `holster`) | Props use Rum, Smoke & Lead's palette; weapons are plain stand-in blocks. |
 | `setCabin({ ... })` | `cabin.js` | where a car's driver sits, puts their feet and holds the wheel (see `CABIN`) | The 1953 convertible's cabin is used. Build your car's cabin to `CABIN`, or set it to match your car. |
 | `registerProp(id, build)` | `animprops.js` | extra props a clip can name | None. |
+| `setGaitPicker(fn)` | `people.js` | fn(look) → the walk a person gets (`GAIT_STYLES`: sway, swagger, march, paseo, limp, stagger; null: plain). A look's own `gait` wins. | Everybody walks plain. |
 
 The look fields (`build`, `style`, `beard`, `garment`, `legs`, `hat`, …) and the face options are listed in
 `rigparts.js`, `bodies.js`, `facemesh.js` and `hats.js`. A game keeps its own cast, roles and outfits.

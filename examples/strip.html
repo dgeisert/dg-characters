@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>gait filmstrip</title>
+<style>html,body{margin:0;background:#e9dcc0}</style></head><body>
+<!-- A filmstrip of one cycle, for checking a gait or a clip frame by frame:
+     strip.html?mode=walk&v=1.4&n=8&view=side    (mode walk|run: people.js pose; or clip=<id>: an Animator clip)
+     Each frame is drawn at its own place along the ground, so foot slide shows as feet that don't line up. -->
+<script type="module">
+import * as THREE from '../src/three.js';
+import { makePerson, pose, gaitRate } from '../src/people.js';
+import { Animator, CLIPS } from '../src/anims.js';
+const Q = new URLSearchParams(location.search);
+const mode = Q.get('mode') || 'walk', v = +(Q.get('v') || 1.4), n = +(Q.get('n') || 8), clip = Q.get('clip');
+const view = Q.get('view') || 'side', look = Q.get('look') ? JSON.parse(Q.get('look')) : {};
+const W = 1800, H = 520;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#e9dcc0');
+scene.add(new THREE.HemisphereLight('#fff6e0', '#8a6a50', 1.8));
+const sun = new THREE.DirectionalLight('#ffffff', 2.0); sun.position.set(3, 6, 4); scene.add(sun);
+const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 4), new THREE.MeshLambertMaterial({ color: '#cbb38a' })); ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const line = new THREE.Mesh(new THREE.BoxGeometry(40, 0.004, 0.01), new THREE.MeshBasicMaterial({ color: '#5a4030' })); line.position.set(0, -0.002, 1.5); scene.add(line);
+// grid lines every 0.25 m along the walk, to read slide against
+for (let i = -80; i <= 80; i++) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.006, i % 4 ? 0.03 : 0.06, 0.01), new THREE.MeshBasicMaterial({ color: i % 4 ? '#8a7050' : '#5a4030' })); l.position.set(i * 0.25, -0.03, 1.5); scene.add(l); }
+const cycle = clip ? CLIPS[clip].dur : 2 * Math.PI / gaitRate(v, mode === 'run'); // one stride pair, s
+const gap = view === 'side' ? 1.0 : 1.0;
+const people = [];
+for (let i = 0; i < n; i++) {
+  const g = makePerson(look, mat); scene.add(g); if (Q.get('gait')) g.userData.gait = Q.get('gait');
+  const t = cycle * i / n;
+  if (clip) { const a = new Animator(g, mat, {}); a.play(clip, { fade: 0 }); a.seek(t); }
+  else pose(g, mode, mode === 'walk' || mode === 'run' ? 2 * Math.PI * i / n : (+Q.get('T') || 15) * i / n, v);
+  // each frame where the figure really is at that time (+ a spacing), so a planted foot should stay put relative to its grid line
+  // root motion added: a planted foot keeps the same place against the grid (lines every 0.25 m) from frame to frame
+  const vm = view !== 'side' ? 0 : clip ? CLIPS[clip].move || 0 : mode === 'walk' || mode === 'run' ? v : 0;
+  g.position.x = (i - (n - 1) / 2) * gap + vm * t; g.position.z = 0;
+  g.rotation.y = view === 'side' ? Math.PI / 2 : view === 'front' ? 0 : Math.PI / 4;
+    people.push(g);
+}
+const span = +(Q.get('span') || n * gap), cy = +(Q.get('cy') || 0.95);
+const cam = view === 'side' ? new THREE.OrthographicCamera(-span / 2, span / 2, span / 2 * H / W + 0.0, -span / 2 * H / W, 0.1, 50) : new THREE.OrthographicCamera(-span / 2, span / 2, span / 2 * H / W, -span / 2 * H / W, 0.1, 50);
+cam.position.set(Q.get('cx') ? +Q.get('cx') : 0, cy, 10); cam.lookAt(Q.get('cx') ? +Q.get('cx') : 0, cy, 0);
+renderer.render(scene, cam);
+window.__ok = true;
+</script></body></html>

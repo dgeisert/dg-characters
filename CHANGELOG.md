@@ -4,6 +4,42 @@ Versions are git tags (`v0.1.0`, …). A game pins one by the submodule commit i
 what a game has to call or pass (a renamed export, a new required `configure…` call, a different look field) under
 **Breaking** so you know to touch the games when you update them.
 
+## Unreleased — feet on the ground
+
+Nothing a game already calls has changed. Every sculpted figure gets ankles, and everything that poses legs uses them.
+
+- **Ankles** (`people.js`, `rigparts.js`): a sculpted leg's shoe hangs from a pivot at the ankle (`rig.ankleL` /
+  `ankleR`, under the knee; part `'foot'` of `sculptLimb`, `ankleOf`). `resetJoints` zeroes them. `footLevel(R, side,
+  pitch)` turns a foot flat to the ground (or pitched, + toes up). The boxy figures and robots have none, as before.
+- **The walk and run** (`poseGait`) place the feet instead of swinging the legs: a planted foot stays put (its stride is
+  the ground speed over the cadence — it no longer skates; ~2 cm/s of drift against 1.5–3.5 m/s before), the hips sit
+  as high as the planted leg reaches (no more feet 4–6 cm into the ground, no toe dragging through it in the swing),
+  and each foot rolls heel → flat → toes. The run has a real flight, a heel kicked up behind and the knee driving
+  through. `gaitRate` steps faster rather than further once a stride would outreach the leg (`GAIT.walkStride`,
+  `runStride`), so a 3 m/s walk is a brisk one, not a split.
+- **Clips** (`anims.js` `Poser.foot`): a foot put on the ground stands flat on it; bent past what an ankle takes (a deep
+  squat, `cover`, `sneak`) the heel comes up onto the ball of the foot; a shin lying along the floor (kneeling) points
+  its foot back along it instead of through the floor; a body laid down by `root()` (falls, prone) keeps its feet out
+  of the floor. `{ pitch }` pitches a foot, `{ flat: false }` leaves it on the shin's line. The Animator crossfades the
+  ankles with the rest.
+- **`Poser.steps`** (sneak, limp, stagger, march, patrol, sway_walk, push_car): each foot is planted for half the cycle
+  and slides back at an even speed — the clip's `move` — so a figure moved at that speed keeps it still (it used to be
+  a sine, always sliding); the stride comes from the clip's `move` (`{ plant: false }` keeps `stride`), and the feet
+  roll heel to toe (`roll`).
+- **Walk styles** (`people.js` `GAIT_STYLES`): `sway`, `swagger`, `march`, `paseo`, `limp`, `stagger`, laid over the
+  shared walk (a run is a run) and still planting the feet — a drunk's feet go down wherever they land and stay there.
+  A figure walks in `g.userData.gait` (a name or an object of the style numbers), which `makePerson` sets from the
+  look's `gait`, or else from the game's picker: `setGaitPicker(fn)` (fn(look) → a style or null). `pose(g, 'walk')`
+  uses it; `poseGait(R, ph, v, run, hands, style)` takes one.
+- **Clips for them** (`anims.js`): `walk_sway`, `walk_swagger`, `walk_march`, `walk_paseo`, `walk_limp`,
+  `walk_stagger` (the walk with each style; a drunk's weave repeats every 8 strides so its clip loops) and `stand` (the
+  standing weight shift, `people.js standing`). `Poser.walk(ph, v, run, style)` takes a style (default: the figure's
+  own `g.userData.gait`).
+- **Standing** (`pose` `'idle'` and `'talk'`): the weight rests on one leg, then the other — hips over the standing
+  foot, shoulders tilted back, the free knee eased — instead of only breathing.
+- `examples/strip.html`: a filmstrip of a gait or a clip, frame by frame against a ground grid, root motion included
+  (`?mode=walk&v=1.4`, `?clip=sneak`, `&view=front`, `&look={…}`).
+
 ## Unreleased — the Hollow's peoples, after the reference line-up
 
 Nothing a game already calls has changed; every field below is optional.

@@ -24,7 +24,8 @@
 // Joints: each limb is two halves. legL / legR / armL / armR are the hip and shoulder pivots (upper leg, upper arm);
 // each carries a child pivot at the knee / elbow (rig.kneeL, kneeR, elbowL, elbowR) holding the shin and foot, the
 // forearm and hand. A knee bends with a positive rotation.x (shin back), an elbow with a negative one (forearm
-// forward). The sculpted figures' forearms carry a third pivot at the wrist (rig.handL, handR) holding the hand, which
+// forward). The sculpted figures' shins carry a pivot at the ankle (rig.ankleL, ankleR) holding the shoe: a positive
+// rotation.x points the toes down, a negative one lifts them (footLevel() turns a foot flat to the ground). The sculpted figures' forearms carry a third pivot at the wrist (rig.handL, handR) holding the hand, which
 // takes any of the shapes in HAND_POSES (bodies.js) and blends between them: handShape(rig, 'L', 'grip'); wrist bends
 // with rotation.z (towards the palm: handFlex) and rotation.x (towards the thumb). Code that only swings the upper pivots still works: the lower halves follow. Pose writers should zero
 // the joints they don't set (pose() and poseGait() do) — see resetJoints().
@@ -33,7 +34,7 @@ import { MB } from './mb.js';
 import { hashStr, drain } from './util.js';
 import { morphRig } from './facemesh.js';
 import { addAppendages } from './appendages.js';
-import { skinOf, rigDims, sculptTorsoSteps, sculptLimb, sculptHandSteps, sculptBag, bagHinge, rigHeadSteps, wristOf, handScale, HAND_POSE_IDS, HAND_GRIP, SKIRT_KNEE } from './rigparts.js';
+import { skinOf, rigDims, sculptTorsoSteps, sculptLimb, sculptHandSteps, sculptBag, bagHinge, rigHeadSteps, wristOf, ankleOf, ANKLE_UP, handScale, HAND_POSE_IDS, HAND_GRIP, SKIRT_KNEE } from './rigparts.js';
 
 // People are built in the smooth sculpted style of the style lab (rigparts.js: lofted torsos, tapered
 // limbs, sculpted heads). The boxes below are LondonOvergrown's originals: still what a look with `boxy: true` gets,
@@ -408,7 +409,7 @@ function plumbUpdate(root) {
 }
 const JOINTS = { legL: 'kneeL', legR: 'kneeR', armL: 'elbowL', armR: 'elbowR' };
 // straighten every knee and elbow (call before posing the upper limbs on their own)
-export function resetJoints(R) { for (const k of ['kneeL', 'kneeR', 'elbowL', 'elbowR']) if (R[k]) R[k].rotation.set(0, 0, 0); }
+export function resetJoints(R) { for (const k of ['kneeL', 'kneeR', 'elbowL', 'elbowR', 'ankleL', 'ankleR']) if (R[k]) R[k].rotation.set(0, 0, 0); }
 // ---------------------------------------------------------------- hands
 export const HAND_POSE_INDEX = Object.fromEntries(HAND_POSE_IDS.map((id, i) => [id, i]));
 // set a hand's shape: a pose name, or { pose: weight, ... } to blend (the weights of the named poses; what's left over
@@ -603,10 +604,16 @@ export function* makePersonSteps(L, mat) {
     // thigh's shape is still kept, for the skirt to be pushed off (SkirtCaps)
     if (o.kind === 'leg' && (o.noThigh || o.thighFrom)) { const { noThigh, thighFrom, ...full } = o; pv.userData.thigh = limbGeo(full, 'upper'); }
     if (!o.noThigh) pv.add(new THREE.Mesh(limbGeo(o, 'upper'), mat));
-    const j = new THREE.Group(); j.name = JOINTS[name]; j.position.y = -o.len * JOINT; j.add(new THREE.Mesh(limbGeo(o, 'lower'), mat)); pv.add(j);
+    // a sculpted leg's shoe hangs from a third pivot, at the ankle (rig.ankleL / ankleR), so a planted foot lies flat
+    const ank = o.kind === 'leg' && o.r && o.foot, lo = ank ? { ...o, ankle: true } : o;
+    const j = new THREE.Group(); j.name = JOINTS[name]; j.position.y = -o.len * JOINT; j.add(new THREE.Mesh(limbGeo(lo, 'lower'), mat)); pv.add(j);
+    if (ank) {
+      const a = new THREE.Group(), y = -ankleOf(o); a.name = 'ankle' + name.slice(3); a.position.y = y;
+      const f = new THREE.Mesh(limbGeo(lo, 'foot'), mat); f.position.y = -y; a.add(f); j.add(a); pv.userData.ankle = a;
+    }
     pv.userData.joint = j; g.add(pv); return pv;
   };
-  const joints = (rig) => { for (const [n, j] of Object.entries(JOINTS)) rig[j] = rig[n].userData.joint; return rig; };
+  const joints = (rig) => { for (const [n, j] of Object.entries(JOINTS)) rig[j] = rig[n].userData.joint; if (rig.legL.userData.ankle) { rig.ankleL = rig.legL.userData.ankle; rig.ankleR = rig.legR.userData.ankle; } return rig; };
   const bottom = L.bottom || '#3a3a40', top = L.top || '#556b3e', skin = skinOf(L), acc = L.acc || [];
   if (L.robot === 'duster' || L.robot === 'guide') {
     // no legs to speak of: a wheeled base, stubby arms (the rig still needs limbs, so they're tiny)
@@ -716,6 +723,7 @@ export function* makePersonSteps(L, mat) {
   g.scale.setScalar(s);
   g.userData.ht = s;
   if (LL !== 1) standOn(g, LL);
+  g.userData.gait = gaitOf(L); // (the way they walk: GAIT_STYLES, chosen by the look or the game)
   return g;
 }
 // A figure with legs k times the rig's 0.88: every pose is written for the full leg (the hips' height, the feet's
@@ -741,64 +749,186 @@ function standOn(g, k) {
 // Magpies — so a sprinting player and a chasing raider move their legs at exactly the same rate.
 // ph is a phase in radians (one stride cycle = 2π); integrate it with gaitRate(speed) * dt.
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-export const GAIT = { walkHz: 1.0, runHz: 1.45, runFrom: 4.8, runTo: 7.5 };
+// (walkStride / runStride: the longest stride pair, m, a leg of this length can plant without skating — past it the
+// legs step faster instead of further)
+export const GAIT = { walkHz: 1.0, runHz: 1.45, runFrom: 4.8, runTo: 7.5, walkStride: 1.5, runStride: 3.6 };
 // 0 = walking, 1 = running; 'run' forces the running cycle whatever the speed (a number 0..1: at least that much run,
 // for a figure easing from a walk into a jog — the player's: src/player.js)
 export function runBlend(speed, run = false) { const r = smooth(GAIT.runFrom, GAIT.runTo, speed); return run === true ? 1 : typeof run === 'number' ? Math.max(r, Math.min(1, run)) : r; }
 // stride cycles per second, as radians/s: slow strollers step a little slower; runners quicken their step as they go
 // faster (a jog ~2.5 steps a second, a flat-out sprint ~3.3), rather than only lengthening it
 export function gaitRate(speed, run = false) {
-  const b = runBlend(speed, run), walkHz = GAIT.walkHz * (0.7 + 0.3 * smooth(0, 2.2, speed)), runHz = GAIT.runHz * (0.86 + 0.26 * smooth(3, 8.5, speed));
+  const b = runBlend(speed, run), walkHz = Math.max(GAIT.walkHz * (0.7 + 0.3 * smooth(0, 2.2, speed)), speed / GAIT.walkStride), runHz = Math.max(GAIT.runHz * (0.86 + 0.26 * smooth(3, 8.5, speed)), speed / GAIT.runStride);
   return Math.PI * 2 * (walkHz * (1 - b) + runHz * b);
+}
+// ---- the legs: two bones and an ankle, in the leg's own plane (nominal lengths: the clips' 0.88 leg; standOn() puts
+// a longer- or shorter-legged figure back on the ground)
+export const THIGH = 0.44, SHIN = 0.44 + 0.02 - ANKLE_UP; // hip → knee, knee → the ankle's pivot
+export const ANKLE_H = ANKLE_UP, HEEL_Z = -0.085, BALL_Z = 0.205; // the ankle over the sole; where a foot rocks (heel, toes)
+export const ANKLE_MIN = -0.7, ANKLE_MAX = 0.95, ANKLE_POINT = 1.5; // how far an ankle lifts the toes (−) and points them (+), rad; pointed flat along the floor
+const _ik = { th: 0, kn: 0 };
+// the hip (thigh forward, rad) and knee bend that put the ankle dy below and dz ahead of the hip
+function legAngles(dy, dz) {
+  // (eased the last few per cent to full stretch, as anims.js softReach: a hard stop snaps the knee straight)
+  const U = THIGH, A = SHIN, L = U + A, ds = L * 0.965, d0 = Math.max(0.06, Math.hypot(dy, dz));
+  const d = d0 <= ds ? d0 : Math.min(ds + (L - ds) * (1 - Math.exp(-(d0 - ds) / (L - ds))), L - 1e-4);
+  const kn = Math.PI - Math.acos(Math.max(-1, Math.min(1, (U * U + A * A - d * d) / (2 * U * A))));
+  _ik.th = Math.atan2(dz, -dy) + Math.acos(Math.max(-1, Math.min(1, (U * U + d * d - A * A) / (2 * U * d)))); _ik.kn = kn;
+  return _ik;
+}
+// turn an ankle so its foot is pitched p to the ground (0 flat, + toes up), whatever the leg is doing; the leg's own
+// rotation.x and the knee's are what the shin hangs at. (A figure turned as a whole — lying down — is levelled in its
+// own frame, which for a straight leg is a natural right-angled ankle.) No ankle (the boxy figures): nothing to do.
+// w (0..1) eases it in from the rigid foot (the shin's own line).
+const _lq = new THREE.Quaternion(), _lu = new THREE.Vector3();
+export function footLevel(R, s, p = 0, w = 1) {
+  const a = R['ankle' + s]; if (!a) return;
+  // which way is up, seen from the shin: pitch the foot (about x) and roll it (about z) to stand on it
+  _lu.set(0, 1, 0).applyQuaternion(_lq.copy(R['leg' + s].quaternion).multiply(R['knee' + s].quaternion).invert());
+  const ax = Math.max(ANKLE_MIN, Math.min(ANKLE_MAX, Math.atan2(_lu.z, _lu.y) - p)), az = Math.max(-0.3, Math.min(0.3, -Math.asin(Math.max(-1, Math.min(1, _lu.x)))));
+  a.rotation.set(ax * w, 0, az * w);
 }
 // pose a rig { torso, legL, legR, armL, armR } mid-stride. Rotation.x < 0 swings a limb forward.
 // Keyed after the classic cycles (Richard Williams, The Animator's Survival Kit; Muybridge's plates):
-//   walk — CONTACT (legs spread), DOWN just after it (the weight caught on a soft front knee: the lowest point), PASSING,
-//          UP just after it (the push off the back foot: the highest), and the body vaulting over the planted leg;
-//   run  — CONTACT, DOWN (lowest, the stance knee giving under the landing, about when the legs pass), PUSH, then the
-//          FLIGHT (both feet off, the body at its highest, the legs scissored) — so the run sinks and springs.
+//   walk — CONTACT (legs spread, heel down, toes up), DOWN just after it (the weight caught: the lowest point, the
+//          foot rolling flat), PASSING, UP (the body vaulting over the straight planted leg), the HEEL OFF and the
+//          push from the toes;
+//   run  — CONTACT (nearly flat-footed, under the body), DOWN (lowest, the stance knee giving under the landing), PUSH
+//          (off the toes, the foot pointed), then the FLIGHT (both feet off, the body at its highest, the back heel
+//          kicked up, the front knee driving through).
+// The feet are placed, not swung: a planted foot stays where it was put on the ground — its stride is the speed over
+// the cadence (gaitRate), so it never skates — and the hips sit as high as the planted leg reaches. Each foot rocks
+// heel → flat → toes (rig.ankleL / ankleR) and the swinging foot's toes come up to clear the ground.
 // Overlapping action throughout: the arms trail the legs a little, the forearms trail the upper arms more, the
 // shoulders counter-turn against the hips, and a runner leans in with speed and pumps the arms across the chest.
-export function poseGait(R, ph, speed, run = false, hands = true) {
+const fr = (x) => x - Math.floor(x);
+function footAt(o, ph01, S, beta, b, a, fast, liftK = 1, rollK = 1) {
+  // the foot's own phase: 0 its heel strikes, beta it leaves the ground, 1 it strikes again
+  // (the planted stretch sits back from the hip: a heel lands not far ahead, but the push off the toes is well behind)
+  const w = 1 - b, z0 = -S * (0.05 * w + 0.05 * b);
+  let z, lift, p;
+  o.rel = 0;
+  if (ph01 < beta) { // stance: planted, the body passing over it
+    const f = ph01 / beta;
+    z = z0 + S * (beta / 2 - ph01); lift = 0;
+    // walk: heel strike rolling flat by 15%, heel off from 55%, up on the toes at the push; run: flat by 10%, off from 45%
+    const strike = (w * 0.26 + b * 0.06) * (1 - smooth(0, w * 0.17 + b * 0.1, f));
+    const off = (w * 0.62 + b * 0.95) * smooth(w * 0.55 + b * 0.42, 1, f) ** 1.6;
+    p = strike - off;
+  } else { // swing: lifted and carried through to the next strike (a Hermite, leaving and landing at the ground's speed)
+    const u = (ph01 - beta) / (1 - beta), d = 1 - beta, P0 = z0 - S * beta / 2, P1 = z0 + S * beta / 2, M = -S * d;
+    const u2 = u * u, u3 = u2 * u;
+    z = (2 * u3 - 3 * u2 + 1) * P0 + (u3 - 2 * u2 + u) * M + (-2 * u3 + 3 * u2) * P1 + (u3 - u2) * M;
+    // the walker's toes just clear the ground; the runner's heel kicks up behind, early in the swing
+    // (the runner's: up fast behind, held as the knee drives through with the foot under it, then reaching down to land)
+    lift = w * 0.055 * Math.sin(Math.PI * u ** 0.85) + b * (0.3 + 0.14 * fast) * smooth(0, 0.32, u) * (1 - 0.4 * smooth(0.3, 0.65, u)) * (1 - smooth(0.68, 1, u));
+    const pw = u < 0.5 ? -0.62 + 0.7 * smooth(0, 0.5, u) : 0.08 + 0.18 * smooth(0.5, 1, u);   // toes up through the swing
+    const pr = u < 0.45 ? -0.95 + 0.85 * smooth(0, 0.45, u) : -0.1 + 0.16 * smooth(0.45, 0.95, u);
+    p = w * pw + b * pr;
+    // (a runner's foot, folded up behind and coming through, hangs from the shin, pointed, instead of being held level)
+    o.rel = b * smooth(0, 0.15, u) * (1 - smooth(0.55, 0.85, u));
+  }
+  // a slow start: the steps shorten towards standing, the foot flat
+  p *= a * rollK; lift *= a * liftK;
+  // the ankle, from the point the foot rocks on (the heel with the toes up, the ball of the foot with them down),
+  // which stays where a flat foot's would be: (y, z) of the pivot, then back up the foot to the ankle
+  const pz = p >= 0 ? HEEL_Z : BALL_Z, cp = Math.cos(p), sp = Math.sin(p);
+  o.y = lift - (-ANKLE_H * cp + pz * sp); o.z = z + pz - (ANKLE_H * sp + pz * cp); o.p = p;
+  return o;
+}
+const _fL = { y: 0, z: 0, p: 0, rel: 0 }, _fR = { y: 0, z: 0, p: 0, rel: 0 };
+// ---- walk styles: laid over the shared walk (a runner runs alike), each still planting its feet where they land.
+//   sway     the hips swinging over each standing foot, the feet set in a line, the arms close
+//   swagger  the shoulders rolling, the arms swinging wide, leaning back a touch
+//   march    the knees lifted, the arms swinging stiff and high, fists, upright
+//   paseo    the hands clasped behind the back, upright, chin up, unhurried
+//   limp     favouring the right leg: it barely lifts, and the body drops onto it
+//   stagger  drunk: weaving, the feet put down wherever they land, the body over-correcting, the arms out for balance
+// A figure's style is g.userData.gait (a name, or an object of the numbers below), set by makePerson from the look's
+// `gait`, or from the game's picker (setGaitPicker); none walks plain.
+export const GAIT_STYLES = {
+  sway: { track: -0.04, hipX: 0.05, rz: 0.11, ry: 0.09, twist: 0.6, arm: 0.75, out: 0.03 },
+  swagger: { track: 0.025, twist: 2.4, roll: 0.06, arm: 1.6, out: 0.14, lean: -0.05, elbow: 0.6 },
+  march: { lift: 4.2, roll: 0, arm: 1.8, elbow: 0.15, lean: -0.05, strike: 0.5, fist: 1, twist: 0.3 },
+  paseo: { behind: 1, lean: -0.05, twist: 0.4, track: 0.01 },
+  limp: { limp: 1, arm: 0.8 },
+  stagger: { drunk: 1, track: 0.05, arm: 0.6, out: 0.22 },
+};
+let gaitPicker = null;
+// the game's choice of walk for each look it builds (fn(look) → a GAIT_STYLES name, or null for the plain walk). A
+// look's own `gait` wins.
+export function setGaitPicker(fn) { gaitPicker = fn; }
+export function gaitOf(L) { return L && L.gait !== undefined ? L.gait : gaitPicker ? gaitPicker(L) : null; }
+const hash01 = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+export function poseGait(R, ph, speed, run = false, hands = true, style = null) {
   const { torso, legL, legR, armL, armR } = R, SX = R.sx || 0.22, HX = R.hx || 0.09;
   const b = runBlend(speed, run), a = smooth(0.05, 1.2, speed); // a eases the stride in/out when starting & stopping
   const s = Math.sin(ph), c = Math.cos(ph), w = 1 - b;
-  const legA = (0.48 + 0.4 * b) * a;                 // hip swing
-  const th = legA * s;                               // legL angle (legR is mirrored)
-  // body height. Walk: the vault over the planted leg, its low point shifted just past the contact (the DOWN) and its
-  // high point just past the passing (the UP). Run: low just after the legs pass (the DOWN, with the stance knee
-  // bending to take it), high in the flight before each contact
-  const thD = legA * Math.sin(ph - 0.32), down = Math.max(0, Math.cos(2 * (ph - 0.32))); // (down: 1 at a walk's low point / a run's passing)
-  const runY = -0.036 * Math.cos(2 * (ph - 0.12)) - 0.03 - 0.1 * (1 - Math.cos(th));
-  const y = a * (w * -0.62 * (1 - Math.cos(thD)) + b * runY);
   const fast = smooth(5.5, 9, speed);
-  const runDown = Math.max(0, Math.cos(2 * (ph - 0.12))); // (1 at a run's low point)
-  const lean = a * (b * (0.17 + 0.1 * fast + 0.04 * runDown) + w * 0.02 * down); // (a runner leans in with speed, rocks into each landing)
-  const twist = -Math.sin(ph - 0.12) * (0.05 + 0.1 * b) * a;  // shoulders counter-rotate against the hips (a beat behind them)
-  const sway = c * 0.025 * a * w;                    // weight shifts over the stance leg
-  torso.position.set(0, 0.9 + y, 0); torso.rotation.set(lean, twist, sway);
-  // legs: the swinging leg folds at the knee so the foot clears the ground (a runner's heel kicks up behind, then the
-  // knee drives through high); the planted one keeps a soft knee that gives at the DOWN
-  const fwdL = Math.max(0, -c), fwdR = Math.max(0, c); // which leg is travelling forward
-  legL.position.set(HX, 0.9 + y, 0); legR.position.set(-HX, 0.9 + y, 0);
-  const drive = b * 0.12 * a;                        // (a runner's knee comes through high)
-  legL.rotation.set(th - b * 0.1 * a - drive * fwdL * fwdL, 0, 0); legR.rotation.set(-th - b * 0.1 * a - drive * fwdR * fwdR, 0, 0);
+  // the walk's style, eased out as the walk becomes a run (and as it slows to standing)
+  const G = typeof style === 'string' ? GAIT_STYLES[style] : style, k = G ? w * a : 0, gs = (n, d = 0) => (G && G[n] !== undefined ? d + (G[n] - d) * k : d);
+  // the stride: one pair of steps per cycle of ph, as long as the ground covered in it
+  // a runner's foot is down for no more of the stride than the leg can sweep (~0.8 m), so the faster, the more flight
+  const S = speed / (gaitRate(speed, run) / (2 * Math.PI)), beta = w * 0.58 + b * Math.max(0.22, Math.min(0.42, 0.8 / Math.max(0.01, S)));
+  // (the left heel strikes at ph = 3π/2, where the old swung legs had the left one furthest forward)
+  const lim = gs('limp'), lift = gs('lift', 1), roll = gs('roll', 1);
+  const uL = fr(ph / (2 * Math.PI) + 0.25), fL = footAt(_fL, uL, S, beta, b, a, fast, lift, roll), fR = footAt(_fR, fr(uL + 0.5), S, beta, b, a, fast, lift * (1 - 0.7 * lim), roll * (1 - 0.7 * lim));
+  // the hips: a walker's as high as the planted leg reaches (so the body vaults over it: highest passing the planted
+  // foot, lowest with both feet down); a runner's lower, sinking on the landing knee and springing up in the flight
+  const down = Math.max(0, Math.cos(2 * (ph - 0.32))), runDown = Math.max(0, Math.cos(2 * (ph - 0.12)));
+  const mid = Math.cos(4 * Math.PI * (uL - beta / 2)); // (1 with either foot under the body)
+  const want = 0.9 - w * 0.012 * a - b * a * (0.03 + 0.03 * mid + 0.015 * fast);
+  const Lr = (THIGH + SHIN) * 0.996, reach = (f) => f.y + Math.sqrt(Math.max(0.04, Lr * Lr - f.z * f.z));
+  const ra = reach(fL), rb = reach(fR), soft = (x, y, k) => (x + y - Math.sqrt((x - y) * (x - y) + k)) / 2;
+  const onR = Math.max(0, -c), drunk = gs('drunk');
+  // (a limper drops onto the bad leg; a drunk's knees go now and then)
+  const hy = Math.max(want - 0.1, soft(want, soft(ra, rb, 0.0006), 0.0004)) - lim * 0.04 * onR * onR - drunk * 0.015 * (1 + Math.sin(ph * 0.5));
+  const y = hy - 0.9;
+  // the weave: where the hips wander (a drunk's, slowly side to side), and where each foot goes down — fixed while
+  // it's planted, moved to the next place through its swing — so a weaving walker's feet still don't skate
+  // (a drunk's weave repeats every 8 strides — rates in eighths, the steps' scatter by the stride mod 8 — so the
+  // 'walk_stagger' clip loops; nobody watches one drunk for that long)
+  const wander = (q) => drunk * (0.08 * Math.sin(q * 0.25) + 0.05 * Math.sin(q * 0.75 + 2));
+  const hipX = gs('hipX') * c + wander(ph);
+  const place = (side, u, off) => { // side ±1; u: the foot's phase; off: its phase offset (0.25 left, 0.75 right)
+    const n = Math.floor(ph / (2 * Math.PI) + off), at = (m) => wander(2 * Math.PI * (m - off)) + drunk * 0.06 * (hash01((((m % 8) + 8) % 8) * 2 + (side > 0 ? 0 : 1)) - 0.5);
+    const x0 = at(n), x1 = at(n + 1), t = u < beta ? 0 : smooth(beta, 1, u);
+    return side * (HX + gs('track')) + x0 + (x1 - x0) * t;
+  };
+  const xL = place(1, uL, 0.25), xR = place(-1, fr(uL + 0.5), 0.75);
+  const lean = a * (b * (0.17 + 0.1 * fast + 0.04 * runDown) + w * 0.02 * down) + gs('lean') + drunk * 0.08 * Math.sin(ph * 0.375 + 1); // (a runner leans in with speed, rocks into each landing)
+  const twist = -Math.sin(ph - 0.12) * (0.05 + 0.1 * b) * a * gs('twist', 1) + gs('roll') * Math.sin(ph);  // shoulders counter-rotate against the hips (a beat behind them)
+  const sway = c * 0.025 * a * w + gs('rz') * c + drunk * 0.13 * Math.sin(ph * 0.375 + 1) + lim * 0.09 * (onR - 0.3) + gs('roll') * 0.5 * Math.sin(ph); // weight shifts over the stance leg
+  torso.position.set(hipX, hy, 0); torso.rotation.set(lean, twist + gs('ry') * s, sway);
+  legL.position.set(HX + hipX, hy, 0); legR.position.set(-HX + hipX, hy, 0);
   legL.scale.y = legR.scale.y = 1;
-  const kSwing = (0.55 + 1.05 * b) * a, kStand = (0.06 + 0.22 * b) * a, give = a * (w * 0.12 * down + b * 0.32 * runDown);
-  if (R.kneeL) { R.kneeL.rotation.set(kStand + kSwing * fwdL ** 1.4 + give * (1 - fwdL), 0, 0); R.kneeR.rotation.set(kStand + kSwing * fwdR ** 1.4 + give * (1 - fwdR), 0, 0); }
-  // arms hang from the (leaning, twisting) shoulders and swing opposite the legs, a little behind them (drag); runners
-  // bend their elbows near a right angle and pump the hands forward and across towards the chest
-  const sh = 0.46, sy = 0.9 + y + sh * Math.cos(lean), sz = sh * Math.sin(lean), tw = 0.22 * Math.sin(twist);
-  armL.position.set(SX, sy, sz - tw); armR.position.set(-SX, sy, sz + tw);
+  for (const [leg, knee, f, sd, fx] of [[legL, R.kneeL, fL, 'L', xL], [legR, R.kneeR, fR, 'R', xR]]) {
+    const dx = fx - leg.position.x, dy = f.y - hy, gz = Math.atan2(dx, -dy);
+    const kk = legAngles(-Math.hypot(dx, dy), f.z);
+    if (knee) { leg.rotation.set(-kk.th, 0, gz); knee.rotation.set(kk.kn, 0, 0); footLevel(R, sd, f.p); const an = R['ankle' + sd]; if (an && f.rel > 0) an.rotation.x += (0.4 - an.rotation.x) * f.rel; }
+    else leg.rotation.set(-Math.atan2(f.z, hy - f.y), 0, gz); // (a stiff leg: swung to point at its foot)
+  }
+  // arms hang from the (leaning, twisting, tilted) shoulders and swing opposite the legs, a little behind them (drag);
+  // runners bend their elbows near a right angle and pump the hands forward and across towards the chest
+  const sh = 0.46, sy = 0.9 + y + sh * Math.cos(lean), sz = sh * Math.sin(lean), tw = 0.22 * Math.sin(torso.rotation.y), tx = hipX - sh * Math.sin(sway), ty = SX * Math.sin(sway);
+  armL.position.set(SX + tx, sy + ty, sz - tw); armR.position.set(-SX + tx, sy - ty, sz + tw);
   const sA = Math.sin(ph - 0.22 + 0.1 * b), sF = Math.sin(ph - 0.6 + 0.3 * b); // (upper arm a beat behind the legs, the forearm a beat behind that)
-  const armA = (0.4 + 0.55 * b) * a, bend = -0.35 * b * a, across = 0.14 * b * a;
-  armL.rotation.set(-armA * sA + bend, 0, 0.05 + 0.1 * b - across * Math.max(0, sA)); armR.rotation.set(armA * sA + bend, 0, -0.05 - 0.1 * b + across * Math.max(0, -sA));
+  const armA = (0.4 + 0.55 * b) * a * gs('arm', 1), bend = -0.35 * b * a, across = 0.14 * b * a, out = gs('out');
+  armL.rotation.set(-armA * sA + bend, 0, 0.05 + out + 0.1 * b - across * Math.max(0, sA)); armR.rotation.set(armA * sA + bend, 0, -0.05 - out - 0.1 * b + across * Math.max(0, -sA));
   armL.scale.y = armR.scale.y = 1;
   // elbows: a walker's forearm lifts a little on the forward swing (late, as it follows); a runner's are bent near a
-  // right angle, closing further as the hand comes up in front
-  if (R.elbowL) { R.elbowL.rotation.set(-a * (0.12 + 0.3 * w * Math.max(0, sF) + b * (0.95 + 0.35 * Math.max(0, sF))), 0, 0); R.elbowR.rotation.set(-a * (0.12 + 0.3 * w * Math.max(0, -sF) + b * (0.95 + 0.35 * Math.max(0, -sF))), 0, 0); }
-  // hands: relaxed on the walk, curling into loose fists as it becomes a run
-  if (hands && R.handL) for (const sd of ['L', 'R']) { handShape(R, sd, { fist: 0.65 * b, open: 1 - 0.65 * b }); handFlex(R, sd, 0.12 * w, 0); }
+  // right angle, closing further as the hand comes up in front (a marcher's held near straight)
+  const el = gs('elbow', 1);
+  if (R.elbowL) { R.elbowL.rotation.set(-a * (0.12 + 0.3 * w * el * Math.max(0, sF) + b * (0.95 + 0.35 * Math.max(0, sF))), 0, 0); R.elbowR.rotation.set(-a * (0.12 + 0.3 * w * el * Math.max(0, -sF) + b * (0.95 + 0.35 * Math.max(0, -sF))), 0, 0); }
+  // the stroller's hands clasped behind the back: the upper arms back and in, the forearms folded across
+  const bh = gs('behind');
+  if (bh > 0) {
+    const L = (o, t) => o + (t - o) * bh;
+    armL.rotation.set(L(armL.rotation.x, 0.42), L(armL.rotation.y, -0.25), L(armL.rotation.z, -0.05)); armR.rotation.set(L(armR.rotation.x, 0.42), L(armR.rotation.y, 0.25), L(armR.rotation.z, 0.05));
+    if (R.elbowL) { R.elbowL.rotation.set(L(R.elbowL.rotation.x, -1.25), L(0, 0.5), 0); R.elbowR.rotation.set(L(R.elbowR.rotation.x, -1.25), L(0, -0.5), 0); }
+  }
+  // hands: relaxed on the walk, curling into loose fists as it becomes a run (a marcher's fists)
+  if (hands && R.handL) { const fi = Math.max(0.65 * b, gs('fist')); for (const sd of ['L', 'R']) { handShape(R, sd, bh > 0.5 ? 'grip' : { fist: fi, open: 1 - fi }); handFlex(R, sd, 0.12 * w, 0); } }
 }
 
 // poses: idle | walk | run | ride | work | wave | sit | talk | fish | angle
@@ -825,7 +955,7 @@ export function pose(g, mode, ph, speed = 0, run = null) { // (run: walk/run onl
   const hp = mode === 'ride' || mode === 'fish' || mode === 'angle' || mode === 'work' ? 'grip' : mode === 'talk' || mode === 'wave' ? { flat: 0.6 } : 'open';
   for (const s of ['L', 'R']) { handShape(R, s, hp); handFlex(R, s, hp === 'open' ? 0.12 : 0, 0); }
   if (mode === 'walk' || mode === 'run') {
-    poseGait(R, ph, speed, mode === 'run' ? true : run ?? false);
+    poseGait(R, ph, speed, mode === 'run' ? true : run ?? false, true, g.userData.gait);
   } else if (mode === 'ride') {
     torso.position.set(0, 0.88, -0.18); torso.rotation.x = 0.35;
     legL.position.set(HX, 0.8, -0.25); legR.position.set(-HX, 0.8, -0.25);
@@ -849,9 +979,34 @@ export function pose(g, mode, ph, speed = 0, run = null) { // (run: walk/run onl
     torso.rotation.x = 0.06; torso.rotation.y = Math.sin(ph * 0.4) * 0.03;
     armL.rotation.set(-0.95 + Math.sin(ph * 0.5) * 0.03, 0, 0.32); armR.rotation.set(-0.8 + Math.sin(ph * 0.5) * 0.03, 0, -0.12); J(elbowL, -0.75); J(elbowR, -0.55);
   } else if (mode === 'talk') {
-    armL.rotation.x = -0.15 + Math.sin(ph * 1.3) * 0.2; armR.rotation.x = -0.1 - Math.sin(ph * 1.1) * 0.15; torso.rotation.y = Math.sin(ph * 0.5) * 0.08;
+    standing(R, ph, 0.7, Math.sin(ph * 0.5) * 0.08);
+    armL.rotation.x = -0.15 + Math.sin(ph * 1.3) * 0.2; armR.rotation.x = -0.1 - Math.sin(ph * 1.1) * 0.15;
     J(elbowL, -0.9 + Math.sin(ph * 1.3) * 0.35); J(elbowR, -0.5 - Math.sin(ph * 1.1) * 0.3);
   } else { // idle: breathe, shift weight
-    torso.position.y = 0.9 + Math.sin(ph * 0.5) * 0.008; armL.rotation.x = Math.sin(ph * 0.3) * 0.05; armR.rotation.x = -Math.sin(ph * 0.3) * 0.05;
+    standing(R, ph, 1, 0.035 * Math.sin(ph * 0.23));
+    armL.rotation.x = Math.sin(ph * 0.3) * 0.05; armR.rotation.x = -Math.sin(ph * 0.3) * 0.05;
+  }
+}
+// standing about (ph: seconds): breathing, and the weight resting on one leg for a while, then the other — the hips
+// over the standing foot, the shoulders tilted back over them (contrapposto), the free knee eased and its heel up a
+// touch. The feet stay planted. k scales the shift; ry turns the shoulders. (A figure with ankles keeps them flat.)
+export function standing(R, ph, k = 1, ry = 0) {
+  const { torso, legL, legR, armL, armR } = R, SX = R.sx || 0.22, HX = R.hx || 0.09;
+  // (each person's own rhythm comes from their own ph; tanh holds the weight on a side, then shifts it across)
+  const wgt = k * Math.tanh(2.4 * Math.sin(ph * 0.41 + 0.6)) / Math.tanh(2.4), sh = 0.032 * wgt, rz = 0.045 * wgt;
+  // (breathing four times to each shift of the weight, so a clip of one whole shift loops cleanly: anims.js 'stand')
+  const ty = 0.9 - 0.01 * Math.abs(wgt) + 0.004 * Math.sin(ph * 1.64);
+  torso.position.set(sh, ty, 0); torso.rotation.set(0.01 * Math.sin(ph * 1.64), ry, rz);
+  // the shoulders on the turned torso
+  const c = Math.cos(rz), s = Math.sin(rz), cy = Math.cos(ry), sy = Math.sin(ry);
+  armL.position.set(sh + SX * c * cy - 0.46 * s, ty + SX * s + 0.46 * c, -SX * sy); armR.position.set(sh - SX * c * cy - 0.46 * s, ty - SX * s + 0.46 * c, SX * sy);
+  for (const [leg, knee, side, kk] of [[legL, R.kneeL, 'L', 1], [legR, R.kneeR, 'R', -1]]) {
+    const free = Math.max(0, -kk * wgt); // (the leg the weight is off)
+    const hx = sh + kk * HX * Math.cos(rz), hy = ty + kk * HX * Math.sin(rz); // (the hips tilt with the body: the free side drops)
+    const fx = kk * (HX + 0.015 * free), fz = 0.05 * free, fy = ANKLE_H + 0.015 * free; // (the free foot a touch forward, its heel up)
+    leg.position.set(hx, hy, 0);
+    const dx = fx - hx, dy = fy - hy, g = Math.atan2(dx, -dy);
+    if (knee) { const a = legAngles(-Math.hypot(dx, dy), fz); leg.rotation.set(-a.th, 0, g); knee.rotation.set(a.kn, 0, 0); footLevel(R, side, -0.18 * free); }
+    else leg.rotation.set(0, 0, g);
   }
 }

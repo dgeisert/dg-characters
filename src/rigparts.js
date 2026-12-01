@@ -10,7 +10,8 @@
 //                          for the crowd (lod 1) the head is baked into it
 //   rigHead(L, B)        → the head of the hero and the named cast: a live face mesh (it can talk and emote —
 //                          group.userData.face), with the hat and whatever else the look wears on it
-//   sculptLimb(o, part)  → BufferGeometry of half a limb: 'upper' hangs from the pivot, 'lower' from the knee / elbow
+//   sculptLimb(o, part)  → BufferGeometry of half a limb: 'upper' hangs from the pivot, 'lower' from the knee / elbow;
+//                          a leg with o.ankle leaves its shoe to part 'foot' (built about the knee, hung from the ankle: ankleOf)
 //
 // Extra look fields read here: `face` (a FACE_CAST key, or { shape, colours, style } for facemesh), `body` (BODY_SHAPES
 // sliders over the build), `garment` (bodies.js GARMENTS), `neck` (NECKLINES), `fem`. Colours are the look's own.
@@ -384,6 +385,10 @@ function faceAcc(k, L, acc, hair) {
 // r ([top, joint, end] radii), fem, bare (a leg under a skirt), heels.
 // where the wrist is below the elbow, and how big the hand is, for a limb description o
 export const wristOf = (o) => (o.len - o.len * 0.5) * 0.97;
+// the ankle's pivot below the knee (a leg's lower half, part 'lower'; the shoe, part 'foot', hangs from it): where the
+// shoe's own ankle is (bodies.js oxford / pump / paw are built about [0, 0.1, 0] over the sole, then scaled up)
+export const ANKLE_UP = 0.1 * TOON.feet * 1.1;
+export const ankleOf = (o) => (o.len - o.len * 0.5) + 0.02 - ANKLE_UP;
 export const handScale = (o) => (o.r[2] < 0.027 * TOON.arms ? 0.86 : 1) * TOON.hands;
 // the bare forearm's end: [half-width across (thumb to little finger), half-depth (palm to back)] — the hand starts from it
 export const wristR = (o) => [o.r[2] * 0.98, o.r[2] * 0.82];
@@ -469,7 +474,8 @@ export function sculptLimb(o, part = 'upper') {
       } else sweep(k, [[P(0), r0, r0 * 0.96], [P(-J * 0.4), r0 * 0.94, r0 * 0.93], [P(-J * 0.85), r1 * 1.14, r1 * 1.12], [P(-J), r1 * 1.04, r1 * 1.06]], under, { f: 1.2 });
     } else {
       const yA = -(len - J) + 0.08, yG = -(len - J) - 0.02, long = trousers && a >= len - 0.01, H = yG + 0.072;
-      if (long) { // a trouser leg, straight to a turn-up that breaks on the shoe
+      if (part === 'foot') { /* only the shoe (below): its own part, on the ankle's pivot (ankleOf) */ }
+      else if (long) { // a trouser leg, straight to a turn-up that breaks on the shoe
         sweep(k, [[P(0.014), r1 * 1.48 * CL, r1 * 1.46 * CL, r1 * 1.4 * CL], [P(yA * 0.5), r1 * 1.46 * CL, r1 * 1.46 * CL, r1 * 1.42 * CL], [P(H), r1 * 1.46 * CL, r1 * 1.6 * CL, r1 * 1.44 * CL]], c, { f: 1.2, cap1: 'flat', p: 2.2 });
         if (o.cuff) sweep(k, [[P(H + 0.06), r1 * 1.5 * CL, r1 * 1.62 * CL, r1 * 1.48 * CL], [P(H + 0.052), r1 * 1.58 * CL, r1 * 1.7 * CL, r1 * 1.56 * CL], [P(H - 0.004), r1 * 1.6 * CL, r1 * 1.72 * CL, r1 * 1.58 * CL]], c, { f: 1.2, sub: 1, cap0: 'none', cap1: 'flat', p: 2.2, hem0: tint(c, 0.8) }); // a deep turn-up
         if (!lod) pipe(k, [P(0, r1 * 1.47 * CL), P(yA * 0.5, r1 * 1.47 * CL), P(H + 0.06, r1 * 1.6 * CL)], 0.0035, tint(c, 0.93), { sub: 2, n: 3 }); // the crease
@@ -477,10 +483,10 @@ export function sculptLimb(o, part = 'upper') {
         sweep(k, [[P(0.014), r1 * 1.02, r1 * 1.06, r1 * 0.96], [P(yA * 0.28), r1 * 1.04, r1 * 0.8, r1 * 1.3], [P(yA * 0.68), r2 * 1.16, r2 * 1.02, r2 * 1.26], [P(yA + 0.02), r2 * 0.95, r2 * 1.04, r2 * 1.1]], under, { f: 1.2 });
         if (o.lo && a > J) sweep(k, [[P(0.014), r1 * 1.5, r1 * 1.46], [P(-0.03), r1 * 1.5, r1 * 1.46]], c, { f: 1.2, sub: 1, hem1: tint(c, 0.68) }); // long shorts over the knee
       }
-      if (o.boots) sweep(k, [[P(yA + o.boots), r1 * 1.42, r1 * 1.4], [P(yA + o.boots * 0.5), r1 * 1.3, r1 * 1.3], [P(yA - 0.02), r1 * 1.25, r1 * 1.3]], o.foot, { f: 1.2, hem0: tint(o.foot, 0.7), cap0: 'none' });
-      if (o.foot) { const t = new Kit(st); if (o.paw) paw(t, o.foot, [0, 0.1, 0], { kind: o.paw, claw: o.claw }); else if (o.heels) pump(t, under, o.foot, [0, 0.1, 0], {}); else oxford(t, o.foot, [0, 0.1, 0], { toe: o.toe, sole: o.sole }); for (let i = 0; i < t.pos.length; i += 3) { t.pos[i] *= TOON.feet * 1.04; t.pos[i + 1] *= TOON.feet * 1.1; t.pos[i + 2] *= 1 + (TOON.feet - 1) * 0.55; } mergeKit(k, t, 0, yG, 0); }
+      if (o.boots && part !== 'foot') sweep(k, [[P(yA + o.boots), r1 * 1.42, r1 * 1.4], [P(yA + o.boots * 0.5), r1 * 1.3, r1 * 1.3], [P(yA - 0.02), r1 * 1.25, r1 * 1.3]], o.foot, { f: 1.2, hem0: tint(o.foot, 0.7), cap0: 'none' });
+      if (o.foot && (!o.ankle || part === 'foot')) { const t = new Kit(st); if (o.paw) paw(t, o.foot, [0, 0.1, 0], { kind: o.paw, claw: o.claw }); else if (o.heels) pump(t, under, o.foot, [0, 0.1, 0], {}); else oxford(t, o.foot, [0, 0.1, 0], { toe: o.toe, sole: o.sole }); for (let i = 0; i < t.pos.length; i += 3) { t.pos[i] *= TOON.feet * 1.04; t.pos[i + 1] *= TOON.feet * 1.1; t.pos[i + 2] *= 1 + (TOON.feet - 1) * 0.55; } mergeKit(k, t, 0, yG, 0); }
     }
   }
-  if (o.armour) armourLimb(k, o, { up, J, L2: len - J, P, yA: -(len - J) + 0.08 }); // plates and bracers (armour.js)
+  if (o.armour && part !== 'foot') armourLimb(k, o, { up, J, L2: len - J, P, yA: -(len - J) + 0.08 }); // plates and bracers (armour.js)
   const g = k.mesh(null).geometry; g.userData.tris = k.tris; return g;
 }
