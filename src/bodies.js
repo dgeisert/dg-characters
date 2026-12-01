@@ -71,14 +71,14 @@ const ys = (a, b, step = 0.03) => { const n = Math.max(1, Math.round(Math.abs(a 
 
 // ---------------------------------------------------------------- the torso: a loft through sections
 // a section: [y, half-width, depth in front, depth behind, squareness, z of its centre]
-function interp(R, y) {
+export function interp(R, y) {
   if (y >= R[0][0]) return R[0]; if (y <= R[R.length - 1][0]) return R[R.length - 1];
   for (let i = 1; i < R.length; i++) if (y >= R[i][0]) { const a = R[i - 1], b = R[i], t = smoothT((a[0] - y) / (a[0] - b[0])); return a.map((v, k) => lerp(v, b[k], t)); }
 }
 // the surface point of a section at angle th (0 = front, towards +x); out pushes it off the surface
-function ringPt(r, th, out = 0) { const s = Math.sin(th), c = Math.cos(th), p = r[4]; const x = r[1] * Math.sign(s) * Math.pow(Math.abs(s), 2 / p), z = (c > 0 ? r[2] : r[3]) * Math.sign(c) * Math.pow(Math.abs(c), 2 / p), l = Math.hypot(x, z) || 1, f = 1 + out / l; return [x * f, r[0], r[5] + z * f]; }
+export function ringPt(r, th, out = 0) { const s = Math.sin(th), c = Math.cos(th), p = r[4]; const x = r[1] * Math.sign(s) * Math.pow(Math.abs(s), 2 / p), z = (c > 0 ? r[2] : r[3]) * Math.sign(c) * Math.pow(Math.abs(c), 2 / p), l = Math.hypot(x, z) || 1, f = 1 + out / l; return [x * f, r[0], r[5] + z * f]; }
 // make the faces of a (more or less closed) shape point outwards, whichever way it was wound
-function orient(g) {
+export function orient(g) {
   const P = g.attributes.position, I = g.index.array, c = new THREE.Vector3(); for (let i = 0; i < P.count; i++) c.add(new THREE.Vector3().fromBufferAttribute(P, i)); c.multiplyScalar(1 / P.count);
   const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(); let vol = 0;
   for (let i = 0; i < I.length; i += 3) { a.fromBufferAttribute(P, I[i]).sub(c); b.fromBufferAttribute(P, I[i + 1]).sub(c); d.fromBufferAttribute(P, I[i + 2]).sub(c); vol += a.dot(b.cross(d)); }
@@ -121,8 +121,8 @@ function paint(k, g, colour) {
   }
 }
 // the front (or the back) of the torso at a height and a distance off its middle
-const frontZ = (R, y, x = 0) => { const r = interp(R, y), u = Math.min(0.985, Math.abs(x) / r[1]); return r[5] + r[2] * Math.pow(1 - Math.pow(u, r[4]), 1 / r[4]); };
-const backZ = (R, y, x = 0) => { const r = interp(R, y), u = Math.min(0.985, Math.abs(x) / r[1]); return r[5] - r[3] * Math.pow(1 - Math.pow(u, r[4]), 1 / r[4]); };
+export const frontZ = (R, y, x = 0) => { const r = interp(R, y), u = Math.min(0.985, Math.abs(x) / r[1]); return r[5] + r[2] * Math.pow(1 - Math.pow(u, r[4]), 1 / r[4]); };
+export const backZ = (R, y, x = 0) => { const r = interp(R, y), u = Math.min(0.985, Math.abs(x) / r[1]); return r[5] - r[3] * Math.pow(1 - Math.pow(u, r[4]), 1 / r[4]); };
 const onFront = (R, x, y, lift = 0.003) => [x, y, frontZ(R, y, x) + lift];
 const onBack = (R, x, y, lift = 0.003) => [x, y, backZ(R, y, x) - lift];
 
@@ -308,6 +308,18 @@ export function oxford(k, col, ank, o = {}) {
   k.rbox(0.078, 0.026, 0.075, 0.008, sole, x, 0.013, z - 0.04);                                                // the heel
   for (let i = 0; i < 3; i++) k.box(0.03, 0.004, 0.006, o.lace || tone(col, 0.55), x, 0.089 - i * 0.012, z + 0.028 + i * 0.02, -0.5); // laces
 }
+// a bare foot for other folk (a look's `paws`): 'paw' — a cat's or a goblin's soft foot, four toes — or 'claw' — an owl's
+// or a lizard's, three long toes; o.claw: the claws' colour, o.pad: the sole's
+export function paw(k, col, ank, o = {}) {
+  const [x, , z] = ank, claw = o.kind === 'claw', len = claw ? 1.12 : 0.92, n = claw ? 3 : 4, lo = k.st.detail === 0;
+  const S = [[-0.06, 0.04, 0.03, 0.03, 0.032], [-0.03, 0.046, 0.042, 0.046, 0.04], [0.03, 0.044, 0.05, 0.05, 0.04], [0.09 * len, 0.036, claw ? 0.062 : 0.056, 0.034, 0.032], [0.135 * len, 0.03, claw ? 0.056 : 0.05, 0.024, 0.026]];
+  sweep(k, S.map(([dz, y, a, b, bb]) => [[x, y, z + dz], a, b, bb]), col, { fwd: [0, 1, 0], f: 1.1, p: 2.2 });
+  for (let i = 0; i < n; i++) {
+    const u = (i / (n - 1) - 0.5) * 2, tx = x + u * (claw ? 0.046 : 0.04), tz = z + 0.145 * len - Math.abs(u) * 0.012;
+    k.sphere(claw ? 0.019 : 0.021, col, tx, 0.024, tz, 0.85, 0.9, claw ? 1.9 : 1.45, lo ? 0.5 : 0.7, 0, u * 0.25, 0);
+    if (o.claw && !lo) k.limb([tx + u * 0.006, 0.026, tz + 0.026], [tx + u * 0.012, 0.01, tz + 0.058], 0.0075, 0.001, o.claw, 0.5);
+  }
+}
 // a trouser leg: cut full from the seat, straight to a turn-up that breaks on the shoe
 function trouserLeg(k, col, hip, knee, ank, r, o = {}) {
   const [rh, rk] = r, up = (t) => mixP(hip, knee, t), lo = (t) => mixP(knee, ank, t), hemY = 0.072, tH = (ank[1] - hemY) / (knee[1] - ank[1]), hem = lo(1 + tH);
@@ -429,7 +441,7 @@ export function figureDims(kind, S, o = {}) {
 }
 
 // a band round the torso at a height (a belt, a hem): follows the section there
-function ringAt(k, R, y, h, col, out = 0.004) { const r = interp(R, y); k.lathe([[r[1] + out * 0.6, y - h / 2], [r[1] + out, y], [r[1] + out * 0.6, y + h / 2]], col, 0, 0, r[5] + (r[2] - r[3]) / 2, { f: 2.2, sz: ((r[2] + r[3]) / 2 + out) / (r[1] + out) }); }
+export function ringAt(k, R, y, h, col, out = 0.004) { const r = interp(R, y); k.lathe([[r[1] + out * 0.6, y - h / 2], [r[1] + out, y], [r[1] + out * 0.6, y + h / 2]], col, 0, 0, r[5] + (r[2] - r[3]) / 2, { f: 2.2, sz: ((r[2] + r[3]) / 2 + out) / (r[1] + out) }); }
 // a patch pocket on the front: its outline, a pointed flap, a button
 function pocket(k, F0, x, y, pw, ph, col, line, btn, q, flap = true) {
   const F = (px, py, l) => F0(px, py, l * CLOTH.lift);

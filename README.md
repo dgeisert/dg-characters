@@ -50,7 +50,7 @@ anything is built. Rum, Smoke & Lead does this in `src/game/anims.js`, `src/game
 
 | Call | Module | What it plugs in | If you don't call it |
 |---|---|---|---|
-| `registerWeapons({ models, weapons })` | `armpose.js` | `models`: id → `{ two, muzzle, … }`; `weapons`: id → `{ cal, … }` | Nothing can be held as a weapon. |
+| `registerWeapons({ models, weapons, blows })` | `armpose.js` | `models`: id → `{ two, muzzle, edge, twoGap, pole, line, … }`; `weapons`: id → `{ cal, … }`; `blows`: `'wrist'` (default, 0.1.0's melee) or `'line'` (the weapon's line and edge) | Nothing can be held as a weapon. |
 | `configureProps({ palette, weaponGeometry })` | `animprops.js` | the props' colours (`PAL` keys); `weaponGeometry(id)` → a `BufferGeometry` for the held weapons (`m1911`, `m10`, `thompson`, `rifle`, `knife`, `machete`, `molotov`, `bat`, `holster`) | Props use Rum, Smoke & Lead's palette; weapons are plain stand-in blocks. |
 | `setCabin({ ... })` | `cabin.js` | where a car's driver sits, puts their feet and holds the wheel (see `CABIN`) | The 1953 convertible's cabin is used. Build your car's cabin to `CABIN`, or set it to match your car. |
 | `registerProp(id, build)` | `animprops.js` | extra props a clip can name | None. |
@@ -67,6 +67,10 @@ The look fields (`build`, `style`, `beard`, `garment`, `legs`, `hat`, …) and t
   `LipSync`), `gaze.js`, `moods.js`.
 - **Animation:** `anims.js` (`Poser`, `Animator`, `CLIPS`), `animprops.js` (the things people hold, sit on and lean
   on), `armpose.js` (how weapons are held and swung).
+- **Other folk:** `appendages.js` (articulated, animated tails and wings: `addAppendages`, `updateAppendages`, `flap`),
+  `armour.js` (fantasy clothes and armour from a game's resolved gear, `L.gearV`); race head features live in `facemesh.js`
+  (`folkFeatures`, `EAR_SHAPES`) and are asked for by a look's `feat`, `faceShape` and `headScale`. Race data stays in the
+  games (CozyHearth `src/art/races.js`, The Night is Dark `src/data/races.js`).
 - **Shared builders:** `mb.js` (`MB`, the vertex-coloured mesh builder), `kit.js` (`Kit`, the smooth sculpted kit),
   `seats.js` (`SEAT_Y`: one seat height for every chair, so sitting clips line up), `cabin.js`, `util.js`,
   `palette.js`, `three.js`.

@@ -551,6 +551,10 @@ export function* buildFaceSteps(params, mat, opt = {}) {
     if (!c) {
       const [az, el, side] = V[n], aaz = Math.abs(az);
       c = skin;
+      if (St.muzzle) c = mixc(c, hex(St.muzzleCol || '#f2e8d6'), 0.88 * G(az, 0.36, el - (R.mouthEl - 0.02), 0.15));
+      if (St.pattern) c = furMark(c, az, el, R, St, O);
+      if (St.disc) c = discMark(c, az, el, R, St);
+      if (St.scar) { const du = az - R.eyeAz - 0.02, dv = el - R.eyeEl; c = mixc(c, hex(St.scarCol || '#9a4a3a'), 0.75 * Math.exp(-sq((du * 0.8 + dv * 0.55) / 0.035)) * G(du, 0.22, dv, 0.4)); } // a scar across the left eye
       const u = az / R.mW, dv = el - R.mouthEl, up = side ? side > 0 : dv >= 0;
       if (Math.abs(u) < 1) { const T = up ? lipTop(R, az) : lipBot(R, az); if (T > 1e-9) c = mixc(c, lips, 0.9 * (1 - sm(T * 0.75, T * 1.05, Math.abs(dv)))); }
       c = mixc(c, blush, 0.5 * G(aaz - 0.52, 0.2, el - (R.mouthEl + 0.26), 0.12));
@@ -625,7 +629,7 @@ export function* buildFaceSteps(params, mat, opt = {}) {
   for (const s of [-1, 1]) {
     const pg = new THREE.Group(); pg.position.set(s * R.eye.x, R.eye.y, R.eye.z + FWD); pg.name = 'eye';
     pg.userData.z = pg.position.z; pg.userData.blink = s > 0 ? 'blinkL' : 'blinkR';
-    pg.add(eyeball(R, S, Cc, O)); pg.userData.rest = new THREE.Quaternion().setFromEuler(new THREE.Euler(-EYE_UP, 0, 0)); pg.quaternion.copy(pg.userData.rest);
+    pg.add(eyeball(R, S, Cc, O, St)); pg.userData.rest = new THREE.Quaternion().setFromEuler(new THREE.Euler(-EYE_UP, 0, 0)); pg.quaternion.copy(pg.userData.rest);
     g.add(pg); eyes.push(pg);
   }
   // ---- inside the mouth: teeth along the line of the lips but well behind them, the tongue, and the dark of the
@@ -652,17 +656,26 @@ export function* buildFaceSteps(params, mat, opt = {}) {
   const tongue = vc(new THREE.SphereGeometry(1, 14, 10), '#c45a58'); tongue.name = 'tongue'; tongue.scale.set(0.0155 * wM, 0.0055, 0.016);
   tongue.position.copy(mP).addScaledVector(mIn, 0.0285).sub(jawG.position); tongue.position.y -= 0.0085; jawG.add(tongue);
   tongue.userData.base = tongue.position.clone();
-  // ---- ears (under the hair for long styles)
-  if (!(St.long && (St.hair === 'waves' || St.hair === 'bob'))) for (const s of [-1, 1]) {
+  // ---- ears (under the hair for long styles; other folk's ears poke through it — EAR_SHAPES, and none at all for
+  // folk with ears on top, or none to speak of: St.ears 'none'). The ear is built in place and its upper half drawn out
+  // towards the shape's tip, so a point grows smoothly out of the same bowl and rim.
+  const ES = EAR_SHAPES[St.ears] || EAR_SHAPES.round, oddEar = !!(St.ears && St.ears !== 'round' && St.ears !== 'small');
+  if (St.ears !== 'none' && !St.topEars && (oddEar || !(St.long && (St.hair === 'waves' || St.hair === 'bob')))) for (const s of [-1, 1]) {
     const ep = at(s * 1.5, R.eyeEl - 0.1, -0.0035), eg = new THREE.SphereGeometry(0.017, (O.flat || O.coarse) ? 6 : 14, (O.flat || O.coarse) ? 5 : 12), ec = [], P = eg.attributes.position;
+    const tip = ES.tip ? new THREE.Vector3(s * ES.tip[0], ES.tip[1], ES.tip[2]).normalize() : null, etint = St.earTint ? hex(St.earTint) : null, ts = [];
     for (let k = 0; k < P.count; k++) { // the bowl of the ear: pressed in and darker on the outer face, a rim left round it
       const x = P.getX(k) * s, y = P.getY(k), z = P.getZ(k), inr = Math.exp(-sq((z - 0.002) / 0.0085) - sq((y - 0.001) / 0.0105)) * (x > 0 ? 1 : 0);
-      P.setX(k, (x - inr * 0.008) * s); ec.push(...mixc(skin, dark, 0.45 * inr));
+      const t = Math.max(0, y / 0.017);
+      P.setX(k, (x - inr * 0.008) * s); ts.push(t * t);
+      let c = mixc(skin, dark, 0.45 * inr); if (etint) c = mixc(c, etint, 0.25 + 0.5 * t); ec.push(...c);
     }
+    const sc = ES.sc || 1; eg.scale(0.4 * sc, 1.58 * sc, 0.92 * sc); eg.rotateY(s * 0.3); eg.rotateX(-0.12);
+    if (tip) for (let k = 0; k < P.count; k++) { const w = ts[k] * ES.len; P.setXYZ(k, P.getX(k) + tip.x * w, P.getY(k) + tip.y * w, P.getZ(k) + tip.z * w); }
     eg.setAttribute('color', new THREE.Float32BufferAttribute(ec, 3)); eg.computeVertexNormals();
-    const e = new THREE.Mesh(eg, faceMat); e.scale.set(0.4, 1.58, 0.92); e.position.copy(ep); e.rotation.set(-0.12, s * 0.3, 0); e.castShadow = true; e.name = 'ear'; g.add(e);
+    const e = new THREE.Mesh(eg, faceMat); e.position.copy(ep); e.castShadow = true; e.name = 'ear'; g.add(e);
     if (St.earrings) earring(g, St.earrings === true ? 'hoops' : St.earrings, ep.clone().add(new THREE.Vector3(s * 0.003, -0.036, 0.004)), s, St.earCol, O);
   }
+  folkFeatures(g, jawG, at, R, St, Cc, O);
   // ---- hair, hats
   yield;
   const hair = buildHair(R, params, O); if (hair) g.add(hair);
@@ -682,10 +695,198 @@ export function* buildFaceSteps(params, mat, opt = {}) {
   return g;
 }
 
+// ---------------------------------------------------------------- other folk: races' heads (a look's `feat`)
+// Ported from CozyHearth's folk of the valley, plus what the Hollow's peoples need (owl-folk, lizard-folk, dark elves).
+// St (the face's style) can carry:
+//   ears      'round' | 'small' | 'big' | 'pointed' | 'notched' | 'long' | 'leaf' | 'none'   (the side ears' shape)
+//   earTint   a colour the ear shades towards at its tip
+//   topEars   'cat' | 'wolf'      ears up on the head instead of at the sides (innerCol: inside them)
+//   tufts     true                an owl's feather tufts up off the brow (tuftCol)
+//   tusks     'small' | 'big'     lower tusks up past the lip, riding the jaw (tuskCol)
+//   whiskers  true                (whiskerCol)          noseTip  '#rrggbb' a pad of colour on the end of the nose
+//   pupil     'slit' | 'big'      cat's / lizard's eyes, an owl's wide dark ones
+//   muzzle    true                a lighter patch round the mouth and chin (muzzleCol)
+//   disc      true                an owl's facial disc: pale round each eye, a dark rim outside it (discCol, rimCol)
+//   beak      'owl'               a hooked beak over the nose and mouth, its lower half on the jaw (beakCol)
+//   snout     'lizard'            a long blunt snout over the nose and mouth, the lower jaw riding the jaw (snoutCol, jawCol, teeth: true)
+//   crest     'spines'            a row of spines from the brow back over the crown (crestCol)
+//   pattern   'tabby' | 'mask' | 'bark' | 'mottle' | 'freckle' | 'scales' | 'feather' | 'runes'   painted on (markCol)
+//   ruff      true                tufts of fur at the jaw (ruffCol)
+//   leaves    true                a crown of leaves, twigs and blossom (leafCols, blossomCol)
+// Everything is a small mesh of its own colour, named 'folk' (or 'tusk' / 'beakLower' / 'snoutLower' on the jaw).
+export const EAR_SHAPES = {
+  round: {}, small: { sc: 0.78 }, none: {},
+  big: { sc: 1.4, tip: [0.5, 0.4, -0.2], len: 0.008 },
+  pointed: { tip: [0.9, 0.6, -0.4], len: 0.05 },
+  elf: { sc: 1.05, tip: [0.95, 0.42, -0.35], len: 0.075 },  // a dark elf's: long and swept out
+  leaf: { sc: 1.05, tip: [0.65, 0.6, -0.45], len: 0.036 },
+  notched: { sc: 1.08, tip: [0.6, 0.6, -0.35], len: 0.018 },
+  long: { sc: 1.3, tip: [1, 0.32, -0.18], len: 0.06 },
+  goblin: { sc: 1.75, tip: [1, 0.2, -0.16], len: 0.115 },    // a goblin's: great leaves of ears, straight out sideways
+  drow: { sc: 1.12, tip: [0.95, 0.5, -0.42], len: 0.105 },   // longer than an elf's, swept up and back
+  orc: { sc: 1.15, tip: [0.8, 0.55, -0.3], len: 0.03 },
+};
+// an owl's facial disc: each eye in a pale dish, ringed darker
+function discMark(c, az, el, R, St) {
+  const pale = hex(St.discCol || '#f2ead8'), rim = hex(St.rimCol || '#5a3a24');
+  const du = Math.abs(az) - R.eyeAz, dv = el - R.eyeEl, d = Math.hypot(du / 0.42, dv / 0.36);
+  c = mixc(c, pale, 0.9 * (1 - sm(0.75, 1.0, d)));
+  c = mixc(c, rim, 0.75 * G(d - 1.08, 0.12, 0, 1) * (Math.abs(az) > 0.12 || dv > 0.1 ? 1 : 0.3));
+  return c;
+}
+// markings painted into the skin's colours
+function furMark(c, az, el, R, St, O) {
+  const m = hex(St.markCol || '#3a2418'), a = Math.abs(az), up = el - R.eyeEl, k = O.coarse ? 0.55 : 1;
+  let w = 0;
+  if (St.pattern === 'tabby') {
+    w = 0.85 * sm(0.35, 0.8, Math.cos(az * 24 * k)) * sm(0.2, 0.32, up) * (1 - sm(0.45, 0.7, a));            // stripes up the forehead
+    w = Math.max(w, 0.8 * sm(0.4, 0.85, Math.cos(up * 34 * k)) * G(a - 0.95, 0.22, up + 0.05, 0.12));         // swept back across the cheeks
+    w = Math.max(w, 0.7 * sm(0.4, 0.85, Math.cos(az * 9 * k)) * sm(0.55, 0.85, up));                          // and over the crown
+  } else if (St.pattern === 'mask') {
+    w = 0.7 * sm(-0.1, 0.22, up) * (1 - 0.9 * G(az, 0.11, up - 0.3, 0.45));
+    w = Math.max(w, 0.55 * sm(1.0, 1.6, a));
+  } else if (St.pattern === 'bark') {
+    const grain = sm(0.72, 0.97, Math.cos(az * 30 * k + Math.sin(el * 9) * 1.3));
+    w = grain * Math.max(0.7 * sm(0.5, 0.75, a) * (1 - sm(1.4, 1.7, a)), 0.55 * sm(0.3, 0.45, up));
+  } else if (St.pattern === 'mottle') {
+    const n = Math.sin(az * 13 + 0.7) * Math.sin(el * 11 + 1.9) + 0.5 * Math.sin(az * 29 - el * 23);
+    w = 0.45 * sm(0.5, 1.1, n);
+  } else if (St.pattern === 'freckle') {
+    const n = Math.sin(az * 61) * Math.sin(el * 67);
+    w = 0.55 * sm(0.8, 0.97, n) * G(a - 0.3, 0.3, up + 0.12, 0.1);
+  } else if (St.pattern === 'scales') { // a lizard's: round scales, larger and darker over the crown and down the back of the head
+    const u = az * 16 * k, v = el * 16 * k + (Math.floor(u / Math.PI) % 2) * Math.PI / 2, n = Math.abs(Math.sin(u) * Math.sin(v));
+    w = (0.22 + 0.4 * sm(0.1, 0.6, up) + 0.3 * sm(1.0, 1.8, a)) * sm(0.05, 0.3, 1 - n);
+  } else if (St.pattern === 'feather') { // scalloped rows of feathers over the crown and the back of the head
+    const rows = Math.cos(el * 28 * k + Math.cos(az * 14 * k) * 0.9);
+    w = 0.5 * sm(0.55, 0.95, rows) * sm(0.15, 0.45, up + 0.25 * sm(0.9, 1.6, a));
+  } else if (St.pattern === 'runes') { // a dark elf's glowing marks: a line down each cheek from under the eye, a tick across the brow
+    const cheek = G(a - R.eyeAz + 0.02 * up, 0.045, up + 0.3, 0.16) * (Math.cos(up * 55) > -0.5 ? 1 : 0.25);   // a dashed line down each cheek
+    const tick = G(a - R.eyeAz - 0.12, 0.13, up - 0.3, 0.03);                                                     // a stroke over each brow
+    const dot = G(az, 0.05, up - 0.42, 0.05);                                                                     // a mark on the brow
+    w = Math.min(1, 1.3 * Math.max(cheek, tick, dot));
+  }
+  return w > 0 ? mixc(c, m, Math.min(1, w)) : c;
+}
+function folkFeatures(g, jawG, at, R, St, Cc, O) {
+  const lo = O.flat || O.coarse, C0 = new THREE.Vector3(R.C0[0], R.C0[1], R.C0[2] + FWD), UP = new THREE.Vector3(0, 1, 0), V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const put = (geo, col, pos, dir, parent = g, name = 'folk') => { const m = vc(geo, col); m.position.copy(pos); if (dir) m.quaternion.setFromUnitVectors(UP, dir.clone().normalize()); m.castShadow = true; m.name = name; parent.add(m); return m; };
+  const cone = (r, h, n) => { const c = new THREE.ConeGeometry(r, h, n, 1); c.translate(0, h / 2, 0); return c; };
+  const stick = (r0, r1, h) => { const c = new THREE.CylinderGeometry(r1, r0, h, lo ? 4 : 6); c.translate(0, h / 2, 0); return c; };
+  const blob = (sx, sy, sz, ws = 14, hs = 10) => { const b = new THREE.SphereGeometry(1, lo ? Math.ceil(ws / 2) : ws, lo ? Math.ceil(hs / 2) : hs); b.scale(sx, sy, sz); return b; };
+  const noseAt = () => { let tip = null; for (let e = R.mouthEl + 0.03; e < R.eyeEl - 0.02; e += 0.006) { const p = at(0, e); if (!tip || p.z > tip.z) tip = p; } return tip; };
+  if (St.topEars) for (const s of [-1, 1]) {
+    const cat = St.topEars === 'cat', es = St.earScale || 1, h = (cat ? 0.052 : 0.064) * es, r = (cat ? 0.027 : 0.025) * es, n = lo ? 5 : 12;
+    const og = cone(r, h, n); og.scale(1, 1, 0.42);
+    const ear = put(og, Cc.skin, at(s * 0.72, R.eyeEl + 0.95, 0.008), V(s * (cat ? 0.42 : 0.28), 1, cat ? -0.1 : -0.18)); ear.rotateY(s * 0.3); ear.name = 'topEar'; ear.userData.side = s;
+    const ig = cone(r * 0.62, h * 0.74, n); ig.scale(1, 1, 0.3);
+    const inner = vc(ig, St.innerCol || (cat ? '#e8a8a8' : '#5a4a44')); inner.position.set(0, h * 0.04, r * 0.2); inner.name = 'folk'; ear.add(inner);
+  }
+  if (St.tufts) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) { // an owl's horns: three feathers each side, splayed up and out
+    const ts = St.tufts === 'big' ? 2 : 1, fg = blob(0.006 * ts, (0.026 - k * 0.004) * ts, 0.003 * ts, 8, 6); fg.translate(0, (0.022 - k * 0.003) * ts, 0);
+    put(fg, k === 1 ? (St.tuftCol || Cc.skin) : mixHex(St.tuftCol || Cc.skin, '#2a1a10', 0.3), at(s * (0.55 + k * 0.1), R.eyeEl + 0.62 - k * 0.04, 0.006), V(s * (0.55 + k * 0.18), 1, -0.15));
+  }
+  if (St.whiskers && !O.coarse) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) {
+    const len = 0.055 - k * 0.006; put(stick(0.0007, 0.00035, len), St.whiskerCol || '#f8f4ec', at(s * 0.2, R.mouthEl + 0.07 - k * 0.025, 0.0008), V(s, 0.18 - k * 0.16, 0.22));
+  }
+  if (St.noseTip && !St.beak && !St.snout && !St.muzzle3d) { const m = put(blob(1, 1, 1), St.noseTip, noseAt().add(V(0, 0.0015, -0.002))); m.scale.set(0.0095, 0.0062, 0.0055); }
+  if (St.beak) { // a short hooked beak between the eyes, curving down over where the mouth is; the lower half tucked under it, on the jaw
+    const col = St.beakCol || '#3a3430', top = at(0, R.eyeEl - 0.12, -0.004), n = lo ? 6 : 12;
+    const ug = new THREE.ConeGeometry(0.019, 0.04, n, 5); ug.translate(0, 0.02, 0);
+    const P = ug.attributes.position; for (let k = 0; k < P.count; k++) { const y = P.getY(k), t = y / 0.04; P.setZ(k, P.getZ(k) * 0.9 - 0.016 * t * t); P.setX(k, P.getX(k) * 0.75); } ug.computeVertexNormals();
+    const bs = St.beakScale || 1; ug.scale(bs, bs, bs);
+    put(ug, col, top, V(0, -1.25, 1)).name = 'beak';
+    // (the lower beak: a little wedge on the jaw, under the hook, so it shows as they talk)
+    const lg = new THREE.ConeGeometry(0.008 * bs, 0.014 * bs, n, 1); lg.translate(0, 0.007 * bs, 0); lg.scale(1, 1, 0.6);
+    put(lg, mixHex(col, '#000000', 0.25), top.clone().add(V(0, -0.03 * bs, 0.012 * bs)).sub(jawG.position), V(0, -0.6, 1), jawG, 'beakLower');
+  }
+  if (St.snout) { // a long blunt snout tapering to rounded nostrils (upper on the head, the lower jaw on the jaw, so it opens as they talk)
+    const col = St.snoutCol || Cc.skin, jcol = St.jawCol || mixHex(col, '#f2e6b0', 0.45), base = at(0, (R.eyeEl + R.mouthEl) / 2 - 0.02, -0.03);
+    const croc = St.snout === 'croc', L = 0.085 * (St.snoutLen || (croc ? 1.3 : 1));
+    const taper = (g, w0, w1, h0, h1, len, drop = 0) => { const P = g.attributes.position; for (let k = 0; k < P.count; k++) { const z = P.getZ(k), t = Math.min(1, Math.max(0, (z + len / 2) / len)); P.setXYZ(k, P.getX(k) * lerp(w0, w1, t), P.getY(k) * lerp(h0, h1, t) - drop * t * t, z); } g.computeVertexNormals(); return g; };
+    const ug = taper(blob(0.05, 0.034, L / 2, 18, 12), 1, 0.62, 1, 0.62, L, 0.006); ug.translate(0, 0, L / 2);
+    put(ug, col, base.clone().add(V(0, 0.006, 0))).name = 'snout';
+    for (const s of [-1, 1]) put(blob(0.0045, 0.003, 0.002, 6, 4), '#1a1410', base.clone().add(V(s * 0.013, 0.022, L - 0.004)));   // nostrils
+    for (const s of [-1, 1]) { const b = put(blob(0.012, 0.009, 0.014, 8, 6), col, base.clone().add(V(s * 0.05, 0.052, -0.012))); b.name = 'folk'; } // brow ridges over the eyes
+    const lg = taper(blob(0.044, 0.016, L / 2 - 0.004, 16, 8), 1, 0.6, 1, 0.7, L - 0.008); lg.translate(0, 0, L / 2 - 0.004);
+    put(lg, jcol, base.clone().add(V(0, -0.022, 0)).sub(jawG.position), null, jawG, 'snoutLower');
+    if (St.teeth && !lo) { const nt = croc ? 6 : 4; for (const s of [-1, 1]) for (let k = 0; k < nt; k++) put(cone(croc ? 0.0034 : 0.0028, croc ? 0.01 : 0.008, 4), '#f4ecd8', base.clone().add(V(s * (0.038 - k * 0.019 / nt * 1.2), -0.012 - (croc ? 0.002 : 0), 0.018 + k * (L - 0.03) / nt)), V(0, -1, 0)); }
+    if (croc) { // a crocodile's: the nostrils on a boss at the end of the snout, a heavier brow, the corners of the mouth carried back
+      const tip = put(blob(0.03, 0.016, 0.018, 12, 8), col, base.clone().add(V(0, 0.016, L - 0.016))); tip.name = 'folk';
+      for (const s of [-1, 1]) { put(blob(0.005, 0.0035, 0.003, 6, 4), '#1a1410', base.clone().add(V(s * 0.013, 0.031, L - 0.008)));
+        const b = put(blob(0.016, 0.012, 0.02, 8, 6), col, base.clone().add(V(s * 0.052, 0.058, -0.014))); b.name = 'folk'; }
+    }
+  }
+  if (St.crest) { // spines from the brow back over the crown and down the back of the head
+    const col = St.crestCol || mixHex(Cc.skin, '#c8a040', 0.4), n = lo ? 5 : 8;
+    for (let i = 0; i < n; i++) { const t = i / (n - 1), el = R.eyeEl + 0.55 + 1.6 * t, p = at(0, el, -0.004), out = p.clone().sub(C0).normalize(), cs = St.crestScale || 1, h = (0.028 + 0.016 * Math.sin(t * Math.PI)) * cs;
+      const sg = cone(0.011 * cs, h, lo ? 4 : 6); sg.scale(0.45, 1, 1); put(sg, col, p, out.add(V(0, 0, -0.35 * t))); }
+  }
+  if (St.tusks) { const huge = St.tusks === 'huge', big = St.tusks === 'big', h = huge ? 0.04 : big ? 0.026 : 0.015, r = huge ? 0.0085 : big ? 0.0058 : 0.0036;
+    for (const s of [-1, 1]) put(cone(r, h, lo ? 5 : 10), St.tuskCol || '#efe6cc', at(s * R.mW * (huge ? 0.78 : 0.62), R.mouthEl - (huge ? 0.07 : 0.05), huge ? 0.003 : 0.0012, -1).sub(jawG.position), V(s * (huge ? 0.3 : 0.18), 1, huge ? 0.2 : 0.12), jawG, 'tusk');
+  }
+  if (St.muzzle3d) { // a cat's muzzle, in the round: two whisker pads and a chin (on the jaw), the bridge furred over, a nose pad
+    const mc = St.muzzleCol || '#f6efe2', mid = (R.eyeEl + R.mouthEl) / 2, sph = () => blob(1, 1, 1, 12, 9);
+    for (const s of [-1, 1]) { const m = put(sph(), mc, at(s * 0.13, R.mouthEl + 0.1, 0.001)); m.scale.set(0.02, 0.0155, 0.014); }
+    const br = put(sph(), Cc.skin, at(0, mid + 0.06, -0.004)); br.scale.set(0.015, 0.026, 0.012);
+    const ch = put(sph(), mc, at(0, R.mouthEl - 0.17, -0.002, -1).sub(jawG.position), null, jawG, 'folk'); ch.scale.set(0.018, 0.012, 0.011);
+    const np = put(sph(), St.noseTip || '#d8828a', at(0, R.mouthEl + 0.19, 0.0125)); np.scale.set(0.0105, 0.0072, 0.006);
+    for (const s of [-1, 1]) for (let k = 0; k < 3; k++) { const f = put(blob(0.011, 0.024 - k * 0.004, 0.008, 8, 6), k === 1 ? mc : Cc.skin, at(s * (1.02 + k * 0.1), R.mouthEl + 0.12 - k * 0.14, 0.001), V(s * 1, -0.5 - k * 0.25, 0.1)); f.name = 'folk'; } // the cheeks' fluff
+  }
+  if (St.disc3d) { // an owl's facial disc, raised: a ruff of small feathers round the face, pale brows sweeping up from the beak to the tufts
+    const rim = St.rimCol || '#5a3a24', pale = St.discCol || '#f2ead8', n = lo ? 12 : 26, ce = R.eyeEl - 0.12;
+    for (let i = 0; i < n; i++) { const th = (i + 0.5) / n * Math.PI * 2, sn = Math.sin(th), cs = Math.cos(th); if (cs > 0.75) continue; // (open at the brow: the tufts are there)
+      const p = at(sn * 1.02, ce + cs * 0.66 + 0.1 * Math.abs(sn), 0.001), out = p.clone().sub(C0).normalize();
+      put(blob(0.012, 0.017, 0.0055, 8, 6), i % 2 ? rim : mixHex(rim, Cc.skin, 0.45), p, out.multiplyScalar(0.35).add(V(sn, cs, 0))); }
+    for (const s of [-1, 1]) { const a = at(s * 0.07, R.eyeEl + 0.13, 0.003), b = at(s * 0.6, R.eyeEl + 0.56, 0.004), d = b.clone().sub(a), len = d.length();
+      put(blob(0.0085, len * 0.56, 0.0045, 8, 6), pale, a.clone().addScaledVector(d, 0.5), d); }
+    const bib = put(blob(1, 1, 1, 12, 8), pale, at(0, R.mouthEl - 0.06, -0.006, -1).sub(jawG.position), null, jawG, 'folk'); bib.scale.set(0.034, 0.02, 0.014); // (the feathers of the throat, over where a mouth would be)
+  }
+  if (St.braidBeard) { // a dwarf's: a great beard down over the chest (on the jaw: it wags as they talk), plaited in three and ringed; a heavy moustache
+    const hc = Cc.hair, hd = mixHex(hc, '#1a0c06', 0.28), ring = St.ringCol || '#c8a040', chin = at(0, R.mouthEl - 0.34, 0, -1).sub(jawG.position), sph = () => blob(1, 1, 1, 12, 9);
+    const mass = put(sph(), hc, chin.clone().add(V(0, -0.02, -0.004)), null, jawG, 'beard'); mass.scale.set(0.072, 0.056, 0.04);
+    for (const s of [-1, 1]) { const ck = put(sph(), hc, at(s * 0.95, R.mouthEl - 0.08, -0.004, -1).sub(jawG.position), null, jawG, 'beard'); ck.scale.set(0.03, 0.042, 0.03); }
+    for (const [x, len, r] of [[0, 0.1, 0.024], [-0.048, 0.07, 0.019], [0.048, 0.07, 0.019]]) {
+      const nb = lo ? 3 : 4; for (let i = 0; i < nb; i++) { const t = i / (nb - 1), b = put(sph(), i % 2 ? hd : hc, chin.clone().add(V(x * (1 - 0.12 * t), -0.058 - len * t, 0.012 - 0.012 * t)), null, jawG, 'beard'), rr = r * (1 - 0.28 * t); b.scale.set(rr, rr * 1.2, rr * 0.9); }
+      const rg = new THREE.CylinderGeometry(r * 0.66, r * 0.66, 0.011, lo ? 6 : 10); put(rg, ring, chin.clone().add(V(x * 0.88, -0.058 - len - 0.012, 0)), null, jawG, 'beard');
+      const tf = put(sph(), hc, chin.clone().add(V(x * 0.88, -0.058 - len - 0.03, 0)), null, jawG, 'beard'); tf.scale.set(r * 0.5, r * 0.85, r * 0.45);
+    }
+    for (const s of [-1, 1]) { const m = put(sph(), hc, at(s * 0.2, R.mouthEl + 0.075, 0.004)); m.scale.set(0.034, 0.014, 0.014); m.rotation.z = -s * 0.55; m.rotation.y = s * 0.35; m.name = 'beard'; }
+  }
+  if (St.crestHair) { // hair stood up along the middle of a shaved head (a mohawk), or tied up in a knot on the crown with a tail
+    const hc = Cc.hair, hd = mixHex(hc, '#000000', 0.25);
+    if (St.crestHair === 'topknot') {
+      const c0 = at(0, 1.42, 0.004); put(blob(0.024, 0.02, 0.024, 10, 8), hc, c0.clone().add(V(0, 0.012, -0.008)));
+      put(new THREE.CylinderGeometry(0.014, 0.016, 0.01, lo ? 6 : 10), St.bandCol || '#8a3a2a', c0.clone().add(V(0, 0.03, -0.008)));
+      for (let i = 0; i < 4; i++) put(blob(0.015 - i * 0.002, 0.022, 0.014 - i * 0.002, 8, 6), i % 2 ? hd : hc, c0.clone().add(V(0, 0.05 - i * i * 0.006, -0.012 - i * 0.022)), V(0, 0.9 - i * 0.5, -1));
+    } else { const n = lo ? 6 : 10; for (let i = 0; i < n; i++) { const t = i / (n - 1), p = at(0, R.eyeEl + 0.72 + 1.75 * t, -0.006), out = p.clone().sub(C0).normalize(), h = 0.03 + 0.03 * Math.sin(Math.min(1, t * 1.25) * Math.PI);
+        put(blob(0.011, h, 0.02, 8, 6), i % 2 ? hd : hc, p.clone().addScaledVector(out, h * 0.55), out.add(V(0, 0, -0.25))); } }
+  }
+  if (St.ruff) { const col = St.ruffCol || St.muzzleCol || Cc.skin;
+    for (const s of [-1, 1]) for (let k = 0; k < (lo ? 3 : 4); k++) { const h = 0.034 - k * 0.003; put(cone(0.013, h, lo ? 5 : 8), k % 2 ? Cc.skin : col, at(s * (1.0 + k * 0.18), R.mouthEl - 0.06 - k * 0.06, -0.002), V(s * 0.85, -0.45 + k * 0.1, -0.15)); }
+  }
+  if (St.leaves) {
+    const cols = St.leafCols || ['#6a9a4a', '#8ab85a', '#4f7f3a'], n = lo ? 7 : 15, twig = St.twigCol || '#6a4a32';
+    const leaf = (p, dir, col, sz = 1) => { const lg = new THREE.SphereGeometry(1, lo ? 6 : 10, lo ? 4 : 8); lg.scale(0.0075 * sz, 0.022 * sz, 0.0035 * sz); lg.translate(0, 0.016 * sz, 0); return put(lg, col, p, dir); };
+    for (let i = 0; i < n; i++) {
+      const az = -1.35 + 2.7 * i / (n - 1), p = at(az, R.eyeEl + 0.72 + 0.1 * Math.cos(az * 1.7), 0.014), out = p.clone().sub(C0).normalize();
+      leaf(p, out.clone().add(V(0, 0.9, 0)), cols[i % cols.length]).rotateY(az);
+      if (St.blossomCol && i % 3 === 1) put(new THREE.SphereGeometry(0.0075, lo ? 6 : 8, lo ? 4 : 6), St.blossomCol, p.clone().addScaledVector(out, 0.008));
+    }
+    for (const s of [-1, 1]) {
+      const b = at(s * 0.45, R.eyeEl + 1.05, 0.01), d1 = V(s * 0.35, 1, -0.15).normalize(), L1 = 0.055, f = b.clone().addScaledVector(d1, L1 * 0.6), d2 = V(s, 0.6, 0).normalize(), L2 = 0.03;
+      put(stick(0.004, 0.0022, L1), twig, b, d1); put(stick(0.0025, 0.0015, L2), twig, f, d2);
+      leaf(b.clone().addScaledVector(d1, L1), d1, cols[0], 0.9); leaf(f.clone().addScaledVector(d2, L2), d2, cols[1 % cols.length], 0.8);
+    }
+  }
+}
+const lerp = (a, b, t) => a + (b - a) * t;
+const mixHex = (a, b, t) => { const p = new THREE.Color(a), q = new THREE.Color(b); return '#' + p.lerp(q, t).getHexString(); };
+
 // an eyeball: the white, a painted iris with a darker rim and a lighter lower half, the pupil, two glints. It looks
 // down +z; the rings of the sphere are packed into the iris so its edges are crisp.
 const EYE_UP = 0.055; // at rest the eyes look a touch above the line of the lids, so the upper lid just covers the top of the iris
-function eyeball(R, S, Cc, O) {
+function eyeball(R, S, Cc, O, St = {}) {
   const re = R.eye.re, ir = Math.min(0.75, 0.0064 * S.irisSize * (0.7 + 0.3 * S.eyeSize) / re), seg = (O.flat || O.coarse) ? 12 : 32;
   const rings = [0, 0.2, 0.4, 0.44, 0.62, 0.8, 0.93, 1, 1.06].map((k) => k * ir); for (let a = ir * 1.06 + 0.16; a < 2.0; a += 0.16) rings.push(a);
   const white = hex('#f6f1e8'), whiteD = hex('#d8c4b4'), iris = hex(Cc.iris), irisL = mixc(iris, hex('#d8823c'), 0.3), irisD = hex(shadeHex(Cc.iris, 0.45)), pupil = hex('#140a08');
@@ -694,7 +895,7 @@ function eyeball(R, S, Cc, O) {
     const th = k / seg * Math.PI * 2, sx = Math.cos(th), sy = Math.sin(th), f = a / ir;
     P.push(Math.sin(a) * sx * re, Math.sin(a) * sy * re, Math.cos(a) * re);
     let c;
-    if (f < 0.42) c = pupil; else if (f <= 1.001) { const low = 0.5 - 0.5 * sy; c = mixc(mixc(iris, irisL, low * (0.35 + 0.65 * sm(0.44, 0.8, f))), irisD, sm(0.8, 1, f)); } else if (f < 1.07) c = mixc(irisD, white, 0.45); else c = mixc(white, whiteD, sm(0.75, 1.5, a));
+    if (St.pupil === 'slit' ? f < 0.97 && Math.abs(sx) * f < 0.15 : St.pupil === 'big' ? f < 0.7 : f < 0.42) c = pupil; else if (f <= 1.001) { const low = 0.5 - 0.5 * sy; c = mixc(mixc(iris, irisL, low * (0.35 + 0.65 * sm(0.44, 0.8, f))), irisD, sm(0.8, 1, f)); } else if (f < 1.07) c = mixc(irisD, white, 0.45); else c = mixc(white, whiteD, sm(0.75, 1.5, a));
     Cl.push(...c);
   } });
   for (let q = 0; q < rings.length - 1; q++) for (let k = 0; k < seg; k++) { const a = q * (seg + 1) + k, b = a + seg + 1; I.push(a, b, a + 1, a + 1, b, b + 1); }

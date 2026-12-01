@@ -66,17 +66,21 @@ const LETTERS = {
   es: { a: 'AI', e: 'E', i: 'E', o: 'O', u: 'U', y: 'E', b: 'MBP', m: 'MBP', p: 'MBP', v: 'MBP', f: 'FV', w: 'WQ', l: 'L', j: 'etc', h: '', r: 'etc', 'ñ': 'etc' },
 };
 const VOWEL = new Set(['AI', 'E', 'O', 'U']);
-// → [{ v: viseme, d: seconds, stress }] with pauses as rest
+// → [{ v: viseme, d: seconds, stress }] with pauses as rest. o.marks (an array, optional) is filled with when each
+// character of the text begins (seconds, one more entry than characters: the last is the end of the line), so a
+// voice reporting where it is in the text (a word boundary) can be matched to the track
 export function textToVisemes(text, o = {}) {
   const lang = o.lang === 'es' ? 'es' : 'en', rate = o.rate || 1, D = DIGRAPHS[lang], L = LETTERS[lang];
   const s = String(text).toLowerCase().normalize('NFD').replace(/[̀-̂̄-ͯ]/g, '').normalize('NFC').replace(/\*[^*]*\*/g, ' ');
-  const out = [], push = (v, d, stress = 0) => { const last = out[out.length - 1]; if (last && last.v === v && v !== 'MBP') { last.d += d * 0.5; return; } out.push({ v, d: d / rate, stress }); };
+  const marks = Array.isArray(o.marks) ? o.marks : null; let T = 0; // (T: how long the track is so far)
+  const out = [], push = (v, d, stress = 0) => { const last = out[out.length - 1]; if (last && last.v === v && v !== 'MBP') { last.d += d * 0.5; T += d * 0.5; return; } out.push({ v, d: d / rate, stress }); T += d / rate; };
   let word0 = true;
   for (let i = 0; i < s.length;) {
     const c = s[i];
+    if (marks) marks[i] = T;
     if (/[.!?;:]/.test(c)) { push('rest', 0.32); i++; word0 = true; continue; }
     if (/[,—–-]/.test(c)) { push('rest', 0.16); i++; word0 = true; continue; }
-    if (!/[a-zñ]/.test(c)) { if (out.length && out[out.length - 1].v !== 'rest') out[out.length - 1].d += 0.03 / rate; i++; word0 = true; continue; }
+    if (!/[a-zñ]/.test(c)) { if (out.length && out[out.length - 1].v !== 'rest') { out[out.length - 1].d += 0.03 / rate; T += 0.03 / rate; } i++; word0 = true; continue; }
     const dg = D.find(([g]) => s.startsWith(g, i));
     let v, n;
     if (dg) { v = dg[1]; n = dg[0].length; } else { v = c in L ? L[c] : 'etc'; n = 1; }
@@ -87,6 +91,7 @@ export function textToVisemes(text, o = {}) {
     push(v, vow ? 0.11 : v === 'MBP' ? 0.085 : v === 'FV' ? 0.08 : 0.065, vow && word0 ? 1 : 0);
     if (vow) word0 = false;
   }
+  if (marks) { marks.length = s.length + 1; marks[s.length] = T; let m = 0; for (let i = 0; i <= s.length; i++) { if (marks[i] === undefined) marks[i] = m; m = marks[i]; } }
   push('rest', 0.2);
   return out;
 }

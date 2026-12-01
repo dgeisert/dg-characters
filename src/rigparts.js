@@ -16,10 +16,11 @@
 // sliders over the build), `garment` (bodies.js GARMENTS), `neck` (NECKLINES), `fem`. Colours are the look's own.
 import * as THREE from './three.js';
 import { Kit } from './kit.js';
-import { patternAt, sweep, pipe, hand, HAND_POSES, HAND_POSE_IDS, HAND_GRIP, pump, oxford, mergeKit, dressTorso, figureDims, bodyShape, sleevesOf } from './bodies.js';
+import { patternAt, sweep, pipe, hand, HAND_POSES, HAND_POSE_IDS, HAND_GRIP, pump, oxford, paw, mergeKit, dressTorso, figureDims, bodyShape, sleevesOf } from './bodies.js';
 import { buildFaceSteps, faceParams, FACE_CAST, FACE_OPTIONS, SHAPES } from './facemesh.js';
 import { drain } from './util.js';
 import { HATS } from './hats.js';
+import { armourTorso, armourLimb } from './armour.js';
 
 // the hero and the named cast at full detail; the crowd (a look with lod: 1) with fewer segments and no fine seams
 const ST = { k: 'smooth', smooth: true, seg: 9, sub: 2, detail: 1 }, ST_CROWD = { k: 'smooth', smooth: true, seg: 6, sub: 1, detail: 0 };
@@ -73,10 +74,12 @@ const TAILORED = new Set(['jacket', 'blazer', 'longcoat']);
 // ---------------------------------------------------------------- a look, as a figure for bodies.js
 export function outfitOf(L, B) {
   if (L.figure) return figureOutfit(L);
-  const fem = isFem(L), acc = L.acc || [], coat = coatOf(L), cc = coatColOf(L), skin = skinOf(L), top = L.top || '#556b3e', bottom = L.bottom || (fem && SKIRTED.has(L.legs) ? top : '#3a3a40');
+  const fem = isFem(L) && !L.unisex, acc = L.acc || [], coat = coatOf(L), cc = coatColOf(L), skin = skinOf(L), top = L.top || '#556b3e', bottom = L.bottom || (fem && SKIRTED.has(L.legs) ? top : '#3a3a40');
   const S = bodyShape({ shoulders: 1 + 0.5 * (B.sw - 1), chest: 1 + 0.5 * ((B.sd || 1) - 1), belly: B.belly || 0, arms: 1 + 0.6 * (B.lw - 1), legs: 1 + 0.5 * (B.lw - 1), neck: 1 + 0.35 * (B.lw - 1), ...(fem ? { hips: 1 + 0.4 * (B.sw - 1) + 0.15 * (B.belly || 0) } : {}), ...(B.shape || {}) }, L.body);
   S.arms *= TOON.arms; S.legs *= TOON.legs; S.neck *= TOON.neck; S.shoulders *= TOON.girth; S.chest *= TOON.girth; S.waist *= TOON.girth; S.hips *= TOON.girth;
   S.height *= TOON.body;
+  // other folk (a race's `bodyX`): past the sliders' ranges — a dwarf's barrel, an orc's shoulders (belly: added on)
+  if (L.bodyX) for (const k in L.bodyX) if (S[k] !== undefined) S[k] = k === 'belly' ? S[k] + L.bodyX[k] : S[k] * L.bodyX[k];
   if (fem) {
     const legs = L.legs || 'skirt', skirted = SKIRTED.has(legs), one = legs === 'dress' || bottom === top;
     const neckline = L.neck || (coat || L.sleeves === 'long' ? 'modest' : !skirted ? 'blouse' : legs === 'swing' && !L.sleeves ? 'off' : 'modest');
@@ -151,6 +154,8 @@ export function sculptTorso(L, B) { return drain(sculptTorsoSteps(L, B)); }
 export function* sculptTorsoSteps(L, B) {
   const lod = L.lod || 0, st = lod ? ST_CROWD : ST, k = new Kit(st), F = outfitOf(L, B), acc = L.acc || [];
   const t = new Kit(st), D = dressTorso(t, F.kind, F.C, F.o, F.S);
+  // fantasy clothes and armour over it (armour.js): L.gearV is the game's resolved gear (CozyHearth's gear.js resolveGear)
+  const glow = L.gearV ? armourTorso(t, D, L.gearV, F.fem) : [];
   // a skirt is cut out into a mesh of its own that rides the legs (skinSkirt; people.js addSkirt)
   let skirt = null;
   if (D.skirtV) {
@@ -171,7 +176,7 @@ export function* sculptTorsoSteps(L, B) {
   if (acc.includes('binoculars')) k.rbox(0.11, 0.055, 0.05, 0.015, '#2a2a2a', 0, 0.4, fz(0.4) + 0.03);
   yield;
   const face = lod ? yield* bakeHead(k, L, D) : null; // the crowd's heads are part of the body (all but the skin of the face, which moves: people.js)
-  const g = k.mesh(null).geometry; g.userData.tris = k.tris; if (skirt) g.userData.skirt = skirt; if (face) g.userData.face = face; return g;
+  const g = k.mesh(null).geometry; g.userData.tris = k.tris; if (skirt) g.userData.skirt = skirt; if (face) g.userData.face = face; g.userData.glow = glow.map(([x, y, z, r, c]) => [x, y - Y0, z, r, c]); return g;
 }
 
 // ---------------------------------------------------------------- the skirt, riding the legs
@@ -222,6 +227,9 @@ const HAIR = { slick: 'slick', quiff: 'pompadour', pompadour: 'pompadour', sidep
 const BEARD_ACC = { beard: 'full', goatee: 'goatee', stubble: 'stubble', sideburns: 'sideburns', chinstrap: 'chinstrap', muttonchops: 'muttonchops', vandyke: 'vandyke' };
 export const GAME_FACE = 'cartoon'; // the face style the game builds its people in (a FACE_OPTIONS key)
 const NATIVE_HAT = { panama: 'panama', sunhat: 'sunhat' };
+// the number a look's face is drawn from when it has no faceSeed: a hash of what it wears (so the crowd differ). A look
+// given this as its faceSeed keeps the face it had, and then keeps it through any change of clothes
+export const faceSeedOf = (L) => hash([L.skin, L.hair, L.style, L.top, L.bottom, L.hat, (L.acc || []).join(), L.seed].join('|'));
 export function faceOf(L, lod = 0) {
   // a creator face as it is (creatorLook): only the game's proportions on top
   if (L.faceP) {
@@ -235,10 +243,13 @@ export function faceOf(L, lod = 0) {
   let P;
   if (given) P = faceParams(L.face, 'classic');
   else {
-    let h = hash([L.skin, L.hair, L.style, L.top, L.bottom, L.hat, acc.join(), L.seed].join('|')); if (lod) h = h % 7; // the crowd shares a few heads
+    // which face: a number of its own when the look gives one (faceSeed: a character creator's — the face then stays the
+    // same face whatever is worn, whatever colour the hair is), else one drawn from what the look wears
+    const pinned = Number.isFinite(L.faceSeed), old = grey && !pinned;
+    let h = pinned ? L.faceSeed >>> 0 : faceSeedOf(L); if (lod) h = h % 7; // the crowd shares a few heads
     let s = (h * 7919 + 13) % 2147483647 || 1; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647); rnd(); rnd(); rnd();
-    const pool = ANCHORS[fem ? 'f' : 'm'], la = grey ? pool.old : pool.young, all = [...new Set([...pool.young, ...pool.old])];
-    const ca = la[Math.floor(rnd() * la.length)], others = all.filter((c) => c !== ca), cb = others[Math.floor(rnd() * others.length)], t = grey ? rnd() * 0.45 : rnd() * 0.8;
+    const pool = ANCHORS[fem ? 'f' : 'm'], la = old ? pool.old : pool.young, all = [...new Set([...pool.young, ...pool.old])];
+    const ca = la[Math.floor(rnd() * la.length)], others = all.filter((c) => c !== ca), cb = others[Math.floor(rnd() * others.length)], t = old ? rnd() * 0.45 : rnd() * 0.8;
     const list = [ca], ia = 0, A = FACE_CAST[ca], Bc = FACE_CAST[cb], shape = {};
     for (const [key, , , mn, mx, d] of SHAPES) shape[key] = Math.min(mx, Math.max(mn, lerp(A.shape[key] ?? d, Bc.shape[key] ?? d, t) + (rnd() - 0.5) * 0.3 * (mx - mn)));
     P = { option: 'classic', cast: list[ia], shape, colours: { ...A.colours }, style: { ...A.style, mole: rnd() < 0.15 } };
@@ -269,8 +280,20 @@ export function faceOf(L, lod = 0) {
   // own defaults colour it when the look doesn't
   P.style.hat = hat && HATS.includes(hat) ? hat : 'none';
   P.style.hatCol = hat === 'straw' ? undefined : L.hatCol; P.style.band = hat === 'straw' ? L.hatCol : L.bandCol;
-  if (hat === 'headscarf' || hat === 'hood' || hat === 'wimple' || hat === 'turban') { P.style.hair = 'none'; P.style.long = false; }           // all the hair is under it
+  if (hat === 'headscarf' || hat === 'hood' || hat === 'wimple' || hat === 'turban' || hat === 'coif') { P.style.hair = 'none'; P.style.long = false; }           // all the hair is under it
   else if (hat && (P.style.hair === 'updo' || P.style.hair === 'slick')) P.style.hair = 'crop';  // flattened under the hat: no quiff or bun through the crown
+  // other folk (facemesh.js folkFeatures): a race's face-shape offsets and head features, from the game's race data
+  if (L.faceShape) for (const [k, , , mn, mx] of SHAPES) if (L.faceShape[k]) P.shape[k] = Math.min(mx + (TOON_PAST[k] || 0), Math.max(mn - (TOON_PAST[k] || 0), P.shape[k] + L.faceShape[k]));
+  // a character creator's own adjustments to this face (faceTweak: { a SHAPES key: -1..1 }): 0 leaves the feature as
+  // the face has it, ±1 takes it half its slider's range towards that end (or to the end, when that is nearer) — so
+  // no value is ever out of range, and the middle of a slider is always the face as it came
+  if (L.faceTweak) for (const [k, , , mn, mx] of SHAPES) {
+    const c = Math.max(-1, Math.min(1, +L.faceTweak[k] || 0)); if (!c) continue;
+    const m = k === 'eyeSize' ? TOON.eyes : 1, lo = (mn - (TOON_PAST[k] || 0)) * m, hi = (mx + (TOON_PAST[k] || 0)) * m, v = P.shape[k];
+    P.shape[k] = v + c * Math.min(Math.max(0, c > 0 ? hi - v : v - lo), 0.5 * (hi - lo));
+  }
+  if (L.feat) { Object.assign(P.style, L.feat); if (L.feat.beak || L.feat.snout) P.colours.lips = mix(P.colours.skin, '#000000', 0.12); if (L.feat.topEars || L.feat.ears === 'none') P.style.earrings = false; }
+  if (L.browCol) P.colours.brow = L.browCol;
   return P;
 }
 // what the face mesh doesn't make itself: the other hats, facial hair, glasses, a cigar, a flower — built by the old
@@ -295,7 +318,7 @@ export function rigHead(L, B) { return drain(rigHeadSteps(L, B)); }
 export function* rigHeadSteps(L, B) {
   const D = rigDims(L, B), g = yield* buildFaceSteps(faceOf(L, 0)), ex = headExtras(L, g.userData.face, ST);
   if (ex.pos.length) { const m = ex.mesh(OWN()); m.name = 'extras'; g.add(m); }
-  g.position.set(0, D.neck[1] - Y0 - TOON.sink, D.neck[2]); g.scale.setScalar(TOON.head); g.name = 'head';
+  g.position.set(0, D.neck[1] - Y0 - TOON.sink, D.neck[2]); g.scale.setScalar(TOON.head * (L.headScale || 1)); g.name = 'head';
   g.traverse((o) => { if (o.isMesh) o.userData.ownMat = true; });   // the face keeps its own materials (two-sided hair, the mouth)
   return g;
 }
@@ -307,7 +330,7 @@ export function* rigHeadSteps(L, B) {
 const HIDDEN = new Set(['face', 'facehair', 'tongue', 'teethLower']);
 const MORPH_SHARE = new Map();
 function* bakeHead(K, L, D) {
-  const g = yield* buildFaceSteps(faceOf(L, 1), undefined, { share: MORPH_SHARE }), ex = headExtras(L, g.userData.face, ST_CROWD), ox = 0, oy = D.neck[1] - Y0 - TOON.sink, oz = D.neck[2], HS = TOON.head;
+  const g = yield* buildFaceSteps(faceOf(L, 1), undefined, { share: MORPH_SHARE }), ex = headExtras(L, g.userData.face, ST_CROWD), ox = 0, oy = D.neck[1] - Y0 - TOON.sink, oz = D.neck[2], HS = TOON.head * (L.headScale || 1);
   const rig = g.userData.face, faceGeo = rig.mesh.geometry, hairGeo = rig.hair ? rig.hair.geometry : null; // (kept: the rest is disposed of below)
   rig.mesh.geometry = new THREE.BufferGeometry(); if (rig.hair) rig.hair.geometry = new THREE.BufferGeometry();
   g.updateMatrixWorld(true);
@@ -455,8 +478,9 @@ export function sculptLimb(o, part = 'upper') {
         if (o.lo && a > J) sweep(k, [[P(0.014), r1 * 1.5, r1 * 1.46], [P(-0.03), r1 * 1.5, r1 * 1.46]], c, { f: 1.2, sub: 1, hem1: tint(c, 0.68) }); // long shorts over the knee
       }
       if (o.boots) sweep(k, [[P(yA + o.boots), r1 * 1.42, r1 * 1.4], [P(yA + o.boots * 0.5), r1 * 1.3, r1 * 1.3], [P(yA - 0.02), r1 * 1.25, r1 * 1.3]], o.foot, { f: 1.2, hem0: tint(o.foot, 0.7), cap0: 'none' });
-      if (o.foot) { const t = new Kit(st); if (o.heels) pump(t, under, o.foot, [0, 0.1, 0], {}); else oxford(t, o.foot, [0, 0.1, 0], { toe: o.toe, sole: o.sole }); for (let i = 0; i < t.pos.length; i += 3) { t.pos[i] *= TOON.feet * 1.04; t.pos[i + 1] *= TOON.feet * 1.1; t.pos[i + 2] *= 1 + (TOON.feet - 1) * 0.55; } mergeKit(k, t, 0, yG, 0); }
+      if (o.foot) { const t = new Kit(st); if (o.paw) paw(t, o.foot, [0, 0.1, 0], { kind: o.paw, claw: o.claw }); else if (o.heels) pump(t, under, o.foot, [0, 0.1, 0], {}); else oxford(t, o.foot, [0, 0.1, 0], { toe: o.toe, sole: o.sole }); for (let i = 0; i < t.pos.length; i += 3) { t.pos[i] *= TOON.feet * 1.04; t.pos[i + 1] *= TOON.feet * 1.1; t.pos[i + 2] *= 1 + (TOON.feet - 1) * 0.55; } mergeKit(k, t, 0, yG, 0); }
     }
   }
+  if (o.armour) armourLimb(k, o, { up, J, L2: len - J, P, yA: -(len - J) + 0.08 }); // plates and bracers (armour.js)
   const g = k.mesh(null).geometry; g.userData.tris = k.tris; return g;
 }

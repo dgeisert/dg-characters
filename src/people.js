@@ -18,6 +18,8 @@
 //   acc      pearls cigar handbag (bagCol; hangs from the upper left forearm, rig.bag) pocketsquare lipstick catseye (sunglasses) watch
 //   shoeToe  a second shoe colour on the toe cap: two-tone spectators
 // ht and build, when missing, are picked from a hash of the look, so the named cast differ in shape as well.
+// The face is drawn from a hash of the look too (what it wears), unless the look gives faceSeed (a number): then that
+// is its face whatever it wears. faceTweak ({ a facemesh.js SHAPES key: -1..1 }) adjusts that face; eyeCol colours the eyes.
 //
 // Joints: each limb is two halves. legL / legR / armL / armR are the hip and shoulder pivots (upper leg, upper arm);
 // each carries a child pivot at the knee / elbow (rig.kneeL, kneeR, elbowL, elbowR) holding the shin and foot, the
@@ -30,6 +32,7 @@ import * as THREE from './three.js';
 import { MB } from './mb.js';
 import { hashStr, drain } from './util.js';
 import { morphRig } from './facemesh.js';
+import { addAppendages } from './appendages.js';
 import { skinOf, rigDims, sculptTorsoSteps, sculptLimb, sculptHandSteps, sculptBag, bagHinge, rigHeadSteps, wristOf, handScale, HAND_POSE_IDS, HAND_GRIP, SKIRT_KNEE } from './rigparts.js';
 
 // People are built in the smooth sculpted style of the style lab (rigparts.js: lofted torsos, tapered
@@ -641,18 +644,30 @@ export function* makePersonSteps(L, mat) {
   const boots = L.boots === 'wellies' ? 0.3 : L.boots ? 0.17 : 0;
   const bare = L.tights || skin;
   const skirted = legs === 'skirt' || legs === 'dress' || legs === 'longskirt' || legs === 'swing' || legs === 'pencil' || legs === 'gown' || legs === 'tiered';
+  const bareLegs = legs === 'bare'; // (other folk: fur, feathers or scales all the way down)
   const leg = legs === 'shorts' ? { c: bottom, lo: bare, split: 0.42, wide: 1.08, cuff: true }
-    : skirted ? { c: bare }
+    : skirted || bareLegs ? { c: bare }
     : { c: bottom, cuff: !boots };
-  const legO = { len: 0.88, w: lw, ...leg, foot: shoe, boots, toe: L.shoeToe };
-  if (SC) Object.assign(legO, { kind: 'leg', lod: L.lod || 0, r: SC.leg, bare: skirted, ...thighOf(SC.fem && skirted ? t.geometry.userData.skirt?.userData.hem : null), heels: SC.fem && skirted && !boots });
+  // other folk's proportions (a race's legLen / armLen): the bones themselves are shorter or longer; the clips are
+  // written for a leg of 0.88, so the figure is stood back on the ground as it's drawn (standOn, below)
+  const LL = SC && !skirted ? L.legLen || 1 : 1, AL = SC ? L.armLen || 1 : 1;
+  const legO = { len: 0.88 * LL, w: lw, ...leg, foot: shoe, boots, toe: L.shoeToe };
+  if (SC && L.paws) { legO.paw = L.paws; legO.foot = L.pawCol || skin; if (L.clawCol) legO.claw = L.clawCol; legO.boots = 0; delete legO.toe; }
+  if (SC) Object.assign(legO, { kind: 'leg', lod: L.lod || 0, r: SC.leg, bare: skirted || bareLegs, ...thighOf(SC.fem && skirted ? t.geometry.userData.skirt?.userData.hem : null), heels: SC.fem && skirted && !boots });
   // arms: coat sleeves cover the shirt's; short / rolled sleeves show the forearm
   const coat = coatOf(L);
   const sleeveCol = SC ? SC.sleeveCol : acc.includes('robe') ? '#1a1a1e' : SLEEVED.has(coat) ? coatColOf(L) : top;
   const sl = SC ? SC.sleeves : SLEEVED.has(coat) || acc.includes('robe') ? 'long' : (L.sleeves || 'long'); // the sculpted figure's sleeves come with what it wears (rigparts.js outfitOf)
   const arm = sl === 'none' ? { c: skin, cuff: false } : sl === 'cap' ? { c: sleeveCol, lo: skin, split: 0.2, wide: 1.1, cuff: false } : sl === 'short' ? { c: sleeveCol, lo: skin, split: 0.36, wide: 1.12, cuff: true } : sl === 'rolled' ? { c: sleeveCol, lo: skin, split: 0.62, wide: 1.06, cuff: true } : { c: sleeveCol, cuff: true };
-  const armO = { len: 0.5, w: aw, ...arm, hand: L.gloves || skin };
+  const armO = { len: 0.5 * AL, w: aw, ...arm, hand: L.gloves || skin };
   if (SC) Object.assign(armO, { kind: 'arm', lod: L.lod || 0, r: SC.arm, jacket: sl === 'jacket' || undefined, pat: SC.sleevePat || undefined });
+  const V = SC && L.gearV ? L.gearV : null;
+  if (V) { // plates and bracers on the limbs (armour.js armourLimb), from the game's resolved gear
+    const common = { metal: V.metal, trim: V.q >= 3 ? V.trim || undefined : undefined, spikes: V.pieces.has('spikes') || undefined };
+    if (Object.keys(V.arm).length || V.motifs.includes('icicles') || V.motifs.includes('thorns')) armO.armour = { ...common, ...V.arm, ice: V.motifs.includes('icicles') || undefined, thorn: V.motifs.includes('thorns') ? V.accent : undefined };
+    if (Object.keys(V.leg).length) legO.armour = { ...common, ...V.leg };
+    if (typeof V.boots === 'number' && V.boots > 0 && !legO.paw) legO.boots = V.boots;
+  }
   const legL = mk('legL', legO, hx, 0.9); yield;
   const legR = mk('legR', legO, -hx, 0.9);
   const armL = mk('armL', SC ? { ...armO, side: 1 } : armO, sx, 1.36); yield; // side: which way the palm faces
@@ -693,12 +708,32 @@ export function* makePersonSteps(L, mat) {
       const m = new THREE.Mesh(E.geo, mat); m.name = 'eyeball'; pg.add(m); t.add(pg); g.userData.face.eyes.push(pg);
     }
   }
+  // tails and wings (appendages.js): articulated, moved by updateAppendages (the Animator calls it)
+  if (SC && (L.tail || L.wings)) addAppendages(g, L, mat, skin);
   g.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.userData.sharedGeo = true; } }); // (receive too: indoors the ceiling's shadow keeps the sun off the body, as it does the face)
   if (g.userData.face && g.userData.face.crowd) for (const e of g.userData.face.eyes) e.children[0].castShadow = false; // (an eye's shadow is lost inside the head's: no shadow pass for it)
   const s = (L.kid ? 0.74 : 1) * B.ht * (SC ? SC.S.height : 1);
   g.scale.setScalar(s);
   g.userData.ht = s;
+  if (LL !== 1) standOn(g, LL);
   return g;
+}
+// A figure with legs k times the rig's 0.88: every pose is written for the full leg (the hips' height, the feet's
+// reach), so its feet would hang in the air (or sink). Each time its matrix is made the figure is moved down (up) its
+// own y by the difference between where the lower foot is and where a full-length leg's would be in the same pose —
+// standing, it's stood on the ground; lying, hardly moved; mid-stride, the planted foot stays planted. Nothing that
+// places or poses the figure has to know. g.userData.seated: sat on something that carries the hips (a mount): no drop.
+const _lk = new THREE.Vector3();
+const legDown = (leg) => { _lk.set(0, -0.5, 0).applyQuaternion(leg.userData.joint.quaternion); _lk.y -= 0.5; return _lk.applyQuaternion(leg.quaternion).y; };
+function standOn(g, k) {
+  const R = g.userData.rig, compose = g.updateMatrix; g.userData.legLen = k;
+  g.updateMatrix = function () {
+    compose.call(this);
+    if (this.userData.seated) return;
+    const a = 0.88 * legDown(R.legL), b = 0.88 * legDown(R.legR), ya = R.legL.position.y, yb = R.legR.position.y;
+    const drop = Math.min(ya + k * a, yb + k * b) - Math.min(ya + a, yb + b), e = this.matrix.elements;
+    e[12] -= e[4] * drop; e[13] -= e[5] * drop; e[14] -= e[6] * drop;
+  };
 }
 
 // ---------------------------------------------------------------- shared gait

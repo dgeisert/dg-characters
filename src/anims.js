@@ -22,6 +22,7 @@
 // off / rot place it in the hand (and are what a clip animates); grip: [rx,ry,rz] turns the whole hand frame, so a
 // muzzle flash given the same grip stays on the muzzle.
 // The gallery for all of it: dev/anims.html.
+import { updateAppendages } from './appendages.js';
 import * as THREE from './three.js';
 import { poseGait, gaitRate, JOINT, resetJoints, handShape, handFlex, gripPoint } from './people.js';
 import { buildProp, propKind, holdOf } from './animprops.js';
@@ -625,6 +626,7 @@ export class Animator {
     }
     if (this.ifade > 0 && this.isnap) this.blend(this.isnap, 1 - this.ifade / POP_FADE);
     this.lastRaw = this.capture(this.lastRaw, raw); this.last = this.capture(this.last);
+    if (this.P.g && this.P.g.userData.appendages) updateAppendages(this.P.g, dt); // tails and wings follow the body
   }
   seek(t) { this.t = t; this.last = this.lastRaw = null; this.ifade = 0; this.apply(); }
   // the eyes: the clip's gaze key in force now (GAZE below: { t, to, peek }), the same object for as long as it
