@@ -45,7 +45,7 @@ const Y0 = 0.9; // bodies stand on the ground; the torso's origin is the hips
 //   cloth  how far sleeves and trouser legs stand off the limb
 // the face on top of the cartoon option (FACE_OPTIONS.cartoon), and how far past each slider's range it may go
 export const TOON_FACE = { headW: 0.06, jawW: 0.12, chinLen: -0.45, chinProj: -0.35, cheekFull: 0.35, cheekbones: -0.25, irisSize: 0.18, noseLen: -0.3, noseW: -0.1, noseBridge: -0.2, browThick: 0.25, mouthW: -0.2, lidDroop: -0.1 };
-const TOON_PAST = { jawW: 0.08, chinLen: 0.2, irisSize: 0.15, cheekFull: 0.15 };
+const TOON_PAST = { jawW: 0.08, chinLen: 0.2, irisSize: 0.15, cheekFull: 0.15, headH: 0.2, headW: 0.06 };
 export const TOON = { head: 1.78, eyes: 1.36, body: 0.88, girth: 1.12, arms: 1.42, legs: 1.26, neck: 1.4, hands: 1.32, feet: 1.32, cloth: 1.1, sink: 0.045 };
 // where the eyes and the crown are above the head's pivot (× the figure's height scale), and the eyes above the ground
 // for a figure of height 1: what the cameras and the people looking at you aim for (convocam.js, director.js, main.js)
@@ -293,7 +293,10 @@ export function faceOf(L, lod = 0) {
     const m = k === 'eyeSize' ? TOON.eyes : 1, lo = (mn - (TOON_PAST[k] || 0)) * m, hi = (mx + (TOON_PAST[k] || 0)) * m, v = P.shape[k];
     P.shape[k] = v + c * Math.min(Math.max(0, c > 0 ? hi - v : v - lo), 0.5 * (hi - lo));
   }
-  if (L.feat) { Object.assign(P.style, L.feat); if (L.feat.beak || L.feat.snout) P.colours.lips = mix(P.colours.skin, '#000000', 0.12); if (L.feat.topEars || L.feat.ears === 'none') P.style.earrings = false; }
+  // a look's own eye scale on top of everything (eyeScale: the figurine line-up's big glossy eyes, past the sliders)
+  if (L.eyeScale) P.shape.eyeSize *= L.eyeScale;
+  if (L.irisScale) P.shape.irisSize *= L.irisScale;
+  if (L.feat) { Object.assign(P.style, L.feat); if (L.feat.beak) P.colours.lips = L.feat.beakCol || '#3a3430'; /* (what lip shows at a beak's gape reads as the beak's edge) */ else if (L.feat.snout) P.colours.lips = mix(P.colours.skin, '#000000', 0.12); else if (L.feat.muzzle3d && L.feat.figurine) P.colours.lips = mix(L.feat.muzzleCol || '#f6efe2', '#b87878', 0.3); /* (a kitten's mouth: no lips to speak of) */ if (L.feat.topEars || L.feat.ears === 'none') P.style.earrings = false; }
   if (L.browCol) P.colours.brow = L.browCol;
   return P;
 }

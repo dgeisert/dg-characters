@@ -155,6 +155,13 @@ const SET = {
 // the gallery (or the game) can add builders here: vehicles (src/vehicles.js) are registered by dev/anims.html
 const EXTRA = {};
 export function registerProp(id, build) { EXTRA[id] = build; }
+// whole families of props, as the ones above (src/rpg/props.js: swords, shields, bows, staves, spell effects):
+// hand / torso / set — id → (m: MB) => void, built once and cached like the rest; fx — id → (mat) => Object3D;
+// hold — id → how the hand holds it (HOLD). Registered after a Poser has built one, an id keeps the one it built.
+export function registerProps({ hand, torso, set, fx, hold } = {}) {
+  if (hand) Object.assign(HAND, hand); if (torso) Object.assign(TORSO, torso); if (set) Object.assign(SET, set);
+  if (fx) Object.assign(FX, fx); if (hold) Object.assign(HOLD, hold);
+}
 
 // ------------------------------------------------------------------ FX (groups the clips animate: see Poser.smoke / Poser.flash)
 function smokeFx(mat) {
@@ -190,4 +197,4 @@ export function buildProp(id, mat) {
   if (EXTRA[b]) return EXTRA[b](mat);
   return null;
 }
-export const PROP_IDS = { hand: Object.keys(HAND), torso: Object.keys(TORSO), set: Object.keys(SET), fx: Object.keys(FX) };
+export const PROP_IDS = { get hand() { return Object.keys(HAND); }, get torso() { return Object.keys(TORSO); }, get set() { return Object.keys(SET); }, get fx() { return Object.keys(FX); } };

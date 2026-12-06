@@ -57,15 +57,21 @@ export const FADE = 0.25;
 export const MAX_HOLD = { Wink: 0.5 };
 const OUT = 0.1; // (how long such a flash takes to go)
 
-// "Stern@0 Scheming*0.6@2.15 /4.9" (or "{ex: …}") → { d, k: [[0, 'Stern'], [2.15, 'Scheming', 0.6]] }
+// "Stern@0 Scheming*0.6@2.15 /4.9" (or "{ex: …}") → { d, k: [[0, 'Stern'], [2.15, 'Scheming', 0.6]] }. Names may
+// carry digits and underscores (a game's own EXPR entries: Smile_2, Hurt3); a weight is held to 0–MAX_W (a typo's
+// *60 for *0.6 shouldn't throw the face inside out), and a time or a length that isn't a number is dropped.
+const MAX_W = 2;
 export function parseEx(s) {
   if (!s) return null; if (typeof s === 'object') return s;
   s = String(s).trim().replace(/^\{ex:\s*/, '').replace(/\}$/, '');
   const k = []; let d = null;
   for (const tok of s.split(/[\s,]+/).filter(Boolean)) {
     let m;
-    if ((m = /^\/([\d.]+)s?$/.exec(tok))) { d = +m[1]; continue; }
-    if ((m = /^([A-Za-z]+)(?:\*([\d.]+))?@([\d.]+)$/.exec(tok)) && EXPR[m[1]]) k.push(m[2] ? [+m[3], m[1], +m[2]] : [+m[3], m[1]]);
+    if ((m = /^\/(\d*\.?\d+)s?$/.exec(tok))) { d = +m[1] || null; continue; }
+    if ((m = /^([A-Za-z_][\w]*)(?:\*(\d*\.?\d+))?@(\d*\.?\d+)$/.exec(tok)) && EXPR[m[1]] && Number.isFinite(+m[3])) {
+      const w = m[2] !== undefined ? Math.max(0, Math.min(MAX_W, +m[2])) : 1;
+      k.push(w !== 1 ? [+m[3], m[1], w] : [+m[3], m[1]]);
+    }
   }
   k.sort((a, b) => a[0] - b[0]);
   return k.length ? { d, k } : null;
@@ -73,9 +79,10 @@ export function parseEx(s) {
 export const exStr = (ex) => ex ? ex.k.map(([t, n, w]) => `${n}${w != null && w !== 1 ? '*' + w : ''}@${+t.toFixed(2)}`).join(' ') + (ex.d ? ` /${+ex.d.toFixed(2)}` : '') : '';
 
 // the weights at time t of a timeline (keys sorted by time). o: { loop: the length to wrap round at, scale: × the
-// key times }. Returns a fresh object of morph weights.
+// key times, into: an object to clear and fill instead of a new one (a talker's, every frame) }. Returns the morph weights.
 export function exprAt(keys, t, o = {}) {
-  const out = {}; if (!keys || !keys.length) return out;
+  const out = o.into || {}; if (o.into) for (const k in out) delete out[k];
+  if (!keys || !keys.length) return out;
   const L = o.loop || 0; keys = capped(keys, o.scale || 1, L);
   const sc = 1, n = keys.length, T = (i) => keys[i][0] * sc;
   if (L > 0) t = ((t % L) + L) % L;

@@ -15,12 +15,15 @@
 <div id="ui">
   <select id="who"><option value="man">Man</option><option value="woman">Woman</option><option value="dress">Woman, dress + hat</option></select>
   <select id="clip"></select>
+  <select id="tint" title="spell colour"><option value="">spell: as built</option><option value="#ff7a2a">fire</option><option value="#7ac8ff">frost</option><option value="#c08aff">arcane</option><option value="#ffe08a">holy</option><option value="#8aff9a">nature</option><option value="#9a5aff">shadow</option></select>
+  <label><input type="checkbox" id="mirror"> mirror</label>
   <span id="info"></span>
 </div>
 <script type="module">
 import * as THREE from '../src/three.js';
 import { makePerson } from '../src/people.js';
-import { Animator, CLIPS, CLIP_IDS } from '../src/anims.js';
+import { Animator, CLIPS, CLIP_IDS, CATEGORIES } from '../src/anims.js';
+import { tintSpell } from '../src/rpg.js'; // (the RPG clips: swords, bows, spells)
 
 const LOOKS = { man: {}, woman: { fem: true }, dress: { fem: true, legs: 'dress', hat: 'fedora' } };
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -35,7 +38,12 @@ ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground)
 const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
 
 const $ = (id) => document.getElementById(id);
-for (const id of CLIP_IDS) $('clip').add(new Option(`${CLIPS[id].name || id} (${CLIPS[id].cat || ''})`, id));
+// the clips by category (the RPG ones too: melee, ranged, magic), each a group in the list
+for (const [cat, title] of [...CATEGORIES, ['', 'Other']]) {
+  const ids = CLIP_IDS.filter((id) => (CLIPS[id].cat || '') === cat || (!cat && !CATEGORIES.some((c) => c[0] === CLIPS[id].cat)));
+  if (!ids.length) continue; const g = document.createElement('optgroup'); g.label = title;
+  for (const id of ids) g.appendChild(new Option(CLIPS[id].name || id, id)); $('clip').appendChild(g);
+}
 $('clip').value = 'walk';
 let person = null, anim = null;
 function rebuild() {
@@ -45,16 +53,21 @@ function rebuild() {
   person.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   scene.add(person);
   anim = new Animator(person, mat, {});
-  anim.play($('clip').value);
+  play();
   $('info').textContent = `built in ${Math.round(performance.now() - t0)} ms`;
 }
-$('who').onchange = rebuild; $('clip').onchange = () => anim.play($('clip').value);
+// a one-shot plays, holds a moment, and plays again (so an attack can be watched over and over)
+let again = 0;
+function play() { anim.play($('clip').value, { mirror: $('mirror').checked }); again = 0; if ($('tint').value) tintSpell(anim, $('tint').value); }
+$('who').onchange = rebuild; $('clip').onchange = play; $('mirror').onchange = play; $('tint').onchange = play;
+const fromHash = decodeURIComponent(location.hash.slice(1)); if (CLIPS[fromHash]) $('clip').value = fromHash; // viewer.html#sword_combo
 rebuild();
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
 let last = performance.now(), yaw = 0.6;
 renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; yaw += dt * 0.25;
   anim.update(dt);
+  if (anim.done && (again += dt) > 0.6) play();
   // clips with root motion (walk, run…) carry the person off: bring them back now and then, and follow them
   if (person.position.length() > 3) person.position.set(0, 0, 0);
   const at = person.position;

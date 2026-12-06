@@ -13,11 +13,16 @@
 // shows. faceMood(g, null) lets go: the clip's face (the Animator) has it again.
 //
 // Faces far from the eye (setMoodEye, every frame from main.js) aren't touched — the timers run on, so a face comes
-// into view mid-expression; further than NEAR they're set ten times a second.
+// into view mid-expression; further than NEAR they're set ten times a second, and don't blink: a blink is a fifth of a
+// second, which ten updates a second would catch half-shut and leave there for a tenth (and each one would be the whole
+// face's morph sent to the card again for a flicker nobody at that distance sees).
+//
+// A blink drops fast and lifts slower (gaze.js blinkAt), now and then only goes half-way, and is likelier with a big
+// shift of the eyes. setMoodRng(fn) swaps Math.random for a seeded generator (repeatable crowds for tests and capture).
 //
 // Works on any face rig with set(): the named cast's live heads and the crowd's (facemesh.js morphRig).
 import { EXPR } from './expressions.js';
-import { Gaze } from './gaze.js';
+import { Gaze, blinkAt, blinkAmp, shiftBlink, BLINK_T } from './gaze.js';
 import { aimEyes } from './facemesh.js';
 
 // [expression, weight in the pick, strength] — strength scales the expression (each pick varies it ±15%)
@@ -35,12 +40,14 @@ export const MOODS = {
   confront: { pal: [['Stern', 3], ['Angry', 2, 0.8], ['Focus', 1.5], ['Yell', 1.2, 0.8], ['Suspicious', 1], ['Disgust', 0.6, 0.6]], hold: [0.9, 2.4], blink: [2, 4.5] },
   hostile: { pal: [['Angry', 4], ['Yell', 2.5], ['Snarl', 2], ['Focus', 1.4], ['Stern', 1], ['Disgust', 0.8, 0.8], ['Aim', 0.6]], hold: [0.6, 1.8], blink: [2, 5], fade: 0.15 },
 };
-const FAR = 45, NEAR = 22, FADE = 0.28, BLINK = 0.15;
+const FAR = 45, NEAR = 22, FADE = 0.28;
 const CROWD_K = 1.3; // the crowd's coarser faces, seen from further off, play it bigger
 const eye = { x: 0, z: 0 };
 export function setMoodEye(x, z) { eye.x = x; eye.z = z; }
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-const rnd = (a, b) => a + Math.random() * (b - a);
+let rng = Math.random;
+export function setMoodRng(fn) { rng = fn || Math.random; }
+const rnd = (a, b) => a + rng() * (b - a);
 const sm = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 
 // the face of g in mood m this frame (dt: seconds since the last call). m null: hands the face back.
@@ -49,26 +56,27 @@ export function faceMood(g, m, dt) {
   if (F.eyes && F.eyes.length) crowdEyes(g, F, dt);
   let S = g.userData.mood;
   if (!m || !MOODS[m]) { if (S) S.m = null; return; }
-  if (!S) S = g.userData.mood = { m: null, cur: null, w: 1, t: 0, hold: 0, f: 1, fade: FADE, from: {}, out: {}, bt: rnd(0.5, 3), b: -1, acc: 0 };
+  if (!S) S = g.userData.mood = { m: null, cur: null, w: 1, t: 0, hold: 0, f: 1, fade: FADE, from: {}, out: {}, bt: rnd(0.5, 3), b: -1, ba: 1, acc: 0 };
   const M = MOODS[m];
   if (S.m !== m) { S.m = m; S.hold = 0; } // a new mood: straight into it (from whatever the face is showing now)
   // the clock
   S.t += dt; S.f = Math.min(1, S.f + dt / S.fade);
   if (S.t >= S.hold) next(S, M, g);
-  if (M.blink) { if ((S.bt -= dt) <= 0) { S.b = 0; S.bt = rnd(M.blink[0], M.blink[1]); if (Math.random() < 0.15) S.bt = 0.25; } } // (now and then a double blink)
-  if (S.b >= 0 && (S.b += dt) > BLINK) S.b = -1;
+  if (M.blink) { if ((S.bt -= dt) <= 0) { S.b = 0; S.ba = blinkAmp(rng); S.bt = rnd(M.blink[0], M.blink[1]); if (rng() < 0.15) S.bt = 0.3; } } // (now and then a double blink)
+  if (S.b >= 0 && (S.b += dt) > BLINK_T) S.b = -1;
   F._tk = now(); // (ours: the Animator leaves a face alone that's been claimed in the last quarter second, anims.js)
   // near enough to see?
   if (!g.visible) return;
   const d = Math.abs(g.position.x - eye.x) + Math.abs(g.position.z - eye.z);
   if (d > FAR) return;
-  if (d > NEAR && (S.acc += dt) < 0.1) return; S.acc = 0;
+  const mid = d > NEAR;
+  if (mid && (S.acc += dt) < 0.1) return; S.acc = 0;
   const o = S.out, to = target(S, g);
   for (const k in o) delete o[k];
   const f = sm(S.f);
   for (const k in S.from) o[k] = S.from[k] * (1 - f);
   for (const k in to) o[k] = (o[k] || 0) + to[k] * f;
-  if (S.b >= 0) { const b = Math.sin(Math.PI * S.b / BLINK); o.blinkL = Math.max(o.blinkL || 0, b); o.blinkR = Math.max(o.blinkR || 0, b); }
+  if (S.b >= 0 && !mid) { const b = blinkAt(S.b, S.ba); o.blinkL = Math.max(o.blinkL || 0, b); o.blinkR = Math.max(o.blinkR || 0, b); }
   F.set(o);
 }
 // on to the next expression in the mood's palette
@@ -77,7 +85,7 @@ function next(S, M, g) {
   const from = S.from, o = S.out; for (const k in from) delete from[k]; for (const k in o) from[k] = o[k];
   const clip = M.clip && clipFace(g) ? M.clip : 0;
   let tot = clip; for (const e of M.pal) if (e[0] !== S.cur || M.pal.length === 1) tot += e[1];
-  let r = Math.random() * tot, pick = null;
+  let r = rng() * tot, pick = null;
   if (clip && (r -= clip) < 0) pick = '__clip';
   else for (const e of M.pal) { if (e[0] === S.cur && M.pal.length > 1) continue; if ((r -= e[1]) < 0) { pick = e; break; } }
   if (!pick) pick = M.pal[0];
@@ -100,8 +108,8 @@ function target(S, g) {
 function crowdEyes(g, F, dt) {
   if (!F.root || !F.eyes || !F.eyes[0] || !F.eyes[0].parent) return; // (only a face whose eyes are there: the crowd's baked head with its eye meshes)
   if (!g.visible || Math.abs(g.position.x - eye.x) + Math.abs(g.position.z - eye.z) > NEAR) return;
-  const gz = F.gz || (F.gz = new Gaze(F.root, F.eyes[0]));
+  const gz = F.gz || (F.gz = new Gaze(F.root, F.eyes[0], { rng: () => rng() }));
   const look = gz.update(dt, g.userData.anim); gz.measureDown(look, dt);
   F.look = look; F.lookDown = gz.lookDown; aimEyes(F, true); // (the torso's matrices: fresh from gz.update)
-  const S = g.userData.mood; if (gz.shift && S && S.b < 0 && Math.random() < 0.35) S.b = 0; // (a blink often goes with a shift of the eyes)
+  const S = g.userData.mood; if (gz.shift && S && S.b < 0 && rng() < shiftBlink(gz.shiftA)) { S.b = 0; S.ba = 1; } // (a blink often goes with a shift of the eyes: the bigger, the likelier)
 }

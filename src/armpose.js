@@ -17,6 +17,7 @@
 // and down). HIT_U says when in each the blow lands (src/game/combat.js hits then).
 import * as THREE from './three.js';
 import { handShape, handFlex } from './people.js';
+import { PopFilter } from './popfilter.js';
 
 // The game's arsenal, plugged in with registerWeapons() (the package knows how to hold things, not what a game's
 // guns are): models — id → { two (two-handed), muzzle, … } (Rum, Smoke & Lead: src/game/weaponmodels.js MODELS);
@@ -97,6 +98,12 @@ const BLOW_TAU = 0.07, BODY_LEAD = 0.03, BLADE_LAG = 0.02, WIND = 0.6;
 // (the quick little weapons — the chaveta, the nightstick, the switchblade — wind up less, to leave the strike room)
 const WIND_OF = { slash: 0.5, baton: 0.5, stab: 0.5 };
 export const WIND_U = Object.fromEntries(Object.entries(HIT_U).map(([k, h]) => [k, (WIND_OF[k] ?? WIND) * h]));
+// where an ankle is now, in the person's frame (the end of the shin: what Poser.foot places)
+// (and o[3]: how its foot is pitched, rad, + toes up)
+const _am = new THREE.Matrix4(), _ap = new THREE.Vector3(), _aL = [0, 0, 0, 0], _aR = [0, 0, 0, 0];
+const _aq = new THREE.Quaternion();
+function pitchNow(P, sd) { const L = P.limb(sd), an = P.R['ankle' + sd]; _aq.copy(L[1].quaternion).multiply(L[4].quaternion); if (an) _aq.multiply(an.quaternion); return Math.asin(Math.max(-1, Math.min(1, _ap.set(0, 0, 1).applyQuaternion(_aq).y))); }
+function ankleNow(P, sd, o) { const L = P.limb(sd), leg = L[1], kn = L[4]; leg.updateMatrix(); kn.updateMatrix(); _ap.set(0, -0.44, 0).applyMatrix4(_am.multiplyMatrices(leg.matrix, kn.matrix)); o[0] = _ap.x; o[1] = _ap.y; o[2] = _ap.z; o[3] = pitchNow(P, sd); return o; }
 const STANCE_F = [0.03, 0.02, 0.13], STANCE_B = [-0.05, 0.02, -0.15]; // (the fighting stance: left foot in front, offsets from the hip)
 // poses keyed at the eight beats of a blow: [guard, anticipation, top, smear, impact, follow-through, settle?]
 // (null: as the one before; no settle: 40% of the way from the follow-through back to the guard)
@@ -354,7 +361,7 @@ function poseBlow(P, W, s, H, fpm, gw, pitch = 0) {
   const jump = st.sig !== sig || (go && u + 0.02 < st.u);
   st.sig = sig; st.u = u; st.t += dt;
   // exaggeration: a finisher, a heavy blow (and the charge that winds it up) push every extreme further
-  const E = 1 + (s.fin ? 0.3 : 0) + 0.45 * heavy;
+  const E = 1.1 + (s.fin ? 0.4 : 0) + 0.6 * heavy; // (every blow a little past life — anticipation deeper, follow-through further — and the big ones much more)
   st.coil += ((s.charge || 0) - st.coil) * (1 - Math.exp(-dt * 10)); // (the coil eases in as the charge builds)
   const c = st.coil, top = c > 0.001 ? clamp01(1 - Math.abs(u - (WIND_OF[hold] ?? WIND) * h) / (0.25 * h)) * c : 0;
   // the chain: torso ahead, hand on time, weapon behind
@@ -366,6 +373,10 @@ function poseBlow(P, W, s, H, fpm, gw, pitch = 0) {
   let l = K.l ? kv(u, K.l).slice() : null;
   // exaggerate away from the guard (a finisher's wind-up further back, its follow-through further round)
   if (E !== 1) { for (let i = 0; i < 5; i++) b[i] = K.g.b[i] + (b[i] - K.g.b[i]) * (i ? E : 1 + (E - 1) * 0.35); f[1] *= E; } // (the turn hardly: a body turned further than the arm can follow only wrenches the shoulder)
+  // the smear: through the fastest part of the strike (top → impact) the hand is thrown out a little wider on its arc,
+  // away from the shoulder — the stretch an animator draws on the smear frame — and snaps back in for the impact
+  if (go) { const tp = (WIND_OF[hold] ?? WIND) * h, sk = Math.sin(Math.max(0, Math.min(1, (u - tp) / Math.max(0.01, h - tp))) * Math.PI) * (0.06 + 0.06 * heavy + (s.fin ? 0.03 : 0));
+    if (sk > 0) { const sh = P.R.armR.position, dx = r[0] - sh.x, dy = r[1] - sh.y, dz = r[2] - sh.z, L = Math.hypot(dx, dy, dz) || 1; r[0] += dx / L * sk; r[1] += dy / L * sk; r[2] += dz / L * sk; } }
   // the charge: coiled tighter at the top of the wind-up — further back, lower, trembling with it
   if (top > 0) {
     for (let i = 0; i < 3; i++) r[i] += (K.top.r[i] - K.g.r[i]) * 0.22 * top;
@@ -377,20 +388,28 @@ function poseBlow(P, W, s, H, fpm, gw, pitch = 0) {
   // standing, the feet take a fighting stance and step into the blow; walking, the legs keep walking and the body
   // only leans (the squash and the step mostly left to the legs that are free to give them)
   const spd = s.speed, standT = spd == null ? 0 : 1 - Math.max(0, Math.min(1, (spd - 0.15) / 0.6));
-  st.standW += (standT - st.standW) * (1 - Math.exp(-dt * 8));
+  // (into the stance over a moment as the figure stops; out of it at once as it sets off — the walk has the feet
+  // from its first step: held in the stance, they were drawn along the floor under the moving body)
+  st.standW += (standT - st.standW) * (1 - Math.exp(-dt * (standT < st.standW ? 30 : 8)));
   const sw = fpm ? 0 : st.standW, bodyK = fpm ? 0.55 : 1, dyK = 0.3 + 0.7 * sw;
   r = inertia(st, 'r', r, dt, jump); b = inertia(st, 'b', b, dt, jump); f = inertia(st, 'f', f, dt, jump);
   if (dv) { dv = nrm(inertia(st, 'd', dv, dt, jump)); ev = inertia(st, 'e', ev, dt, jump); ev = nrm(sub(ev, dv, dot(ev, dv))); }
   if (l) l = inertia(st, 'l', l, dt, jump);
   const pr = inertia(st, 'pr', K.pr, dt, jump), pl = inertia(st, 'pl', K.pl, dt, jump); // (the elbows' poles too: a new blow's elbow comes round, not across)
+  // (where the walk — or whatever plays under the arms — has the feet, before the body is moved over them)
+  const part = sw > 0.001 && sw < 0.999; if (part) { ankleNow(P, 'L', _aL); ankleNow(P, 'R', _aR); }
   P.tweak({ ry: b[0] * bodyK, rx: b[1] * bodyK, rz: b[2] * bodyK, dy: (b[3] - 0.025 * sw) * dyK, dz: b[4] * (0.4 + 0.6 * sw) });
   if (sw > 0.001) {
     P.hips(0.4, b[2]);
     const HX = P.HX, fz = f[1];
     // front foot: lifted as the weight goes back, stepped in on the blow; the back foot drags up after a long step
-    const fy = s.footY || 0, fL = [HX + STANCE_F[0] * sw, STANCE_F[1] + fy + f[0] * sw, (STANCE_F[2] + fz) * sw];
-    const fR = [-HX + STANCE_B[0] * sw, STANCE_B[1] + fy, (STANCE_B[2] + 0.3 * Math.max(0, fz - 0.15)) * sw];
+    const fy = s.footY || 0, fL = [HX + STANCE_F[0], STANCE_F[1] + fy + f[0], STANCE_F[2] + fz];
+    const fR = [-HX + STANCE_B[0], STANCE_B[1] + fy, STANCE_B[2] + 0.3 * Math.max(0, fz - 0.15)];
+    // (part-way between walking and standing: each foot part-way from where the walk has it to its place in the
+    // stance — never held under the hips while the body moves — and rolled part-way from the walk's heel or toe to flat)
+    if (part) { for (let i = 0; i < 3; i++) { fL[i] = _aL[i] + (fL[i] - _aL[i]) * sw; fR[i] = _aR[i] + (fR[i] - _aR[i]) * sw; } }
     P.foot('L', fL); P.foot('R', fR);
+    if (part) { const aL = P.R.ankleL, aR = P.R.ankleR; if (aL) aL.rotation.x -= (1 - sw) * (_aL[3] - pitchNow(P, 'L')); if (aR) aR.rotation.x -= (1 - sw) * (_aR[3] - pitchNow(P, 'R')); }
   }
   // (a hand drawn in close to its own shoulder folds the arm shut, and an arm folded shut has no good way to turn: the
   // elbow flips round it in a frame. So a hand is kept a forearm's length off the shoulder, eased, never snapped)
@@ -414,14 +433,8 @@ function poseBlow(P, W, s, H, fpm, gw, pitch = 0) {
   else if (l) H('L', l, { pole: pl });
   // the safety net (as anims.js Animator.update): a shoulder or an elbow that still jumps — an arm turning faster than
   // any real one (110 rad/s; a fast cut is ~40) as the solver changes its mind — has the jump eased out over a few hundredths of a second
-  const J = st.j || (st.j = {}), fade = 1 - Math.exp(-dt / 0.045);
-  for (const nm of POP_JOINTS) {
-    const p = P.R[nm]; if (!p) continue; let e = J[nm];
-    if (!e) e = J[nm] = { raw: p.quaternion.clone(), out: p.quaternion.clone(), off: new THREE.Quaternion() };
-    if (p.quaternion.angleTo(e.raw) > POP_RATE * dt) e.off.copy(e.out).multiply(_qt.copy(p.quaternion).invert());
-    e.raw.copy(p.quaternion); e.off.slerp(_qid, fade);
-    p.quaternion.premultiply(e.off); e.out.copy(p.quaternion);
-  }
+  // (popfilter.js, the same net as the Animator's: st.pf.count says how often it has fired)
+  (st.pf || (st.pf = new PopFilter(POP_JOINTS, { rate: POP_RATE, fade: POP_FADE }))).apply(P.R, dt);
   K.line = line; return K;
 }
 // the weapon's turn (person frame) with its +z along d and its edge (model frame: E, default +y) facing e
@@ -605,7 +618,7 @@ function wristPoseBlow(P, W, s, H, fpm, gw) {
   const jump = st.sig !== sig || (go && u + 0.02 < st.u);
   st.sig = sig; st.u = u; st.t += dt;
   // exaggeration: a finisher, a heavy blow (and the charge that winds it up) push every extreme further
-  const E = 1 + (s.fin ? 0.3 : 0) + 0.45 * heavy;
+  const E = 1.1 + (s.fin ? 0.4 : 0) + 0.6 * heavy; // (every blow a little past life — anticipation deeper, follow-through further — and the big ones much more)
   st.coil += ((s.charge || 0) - st.coil) * (1 - Math.exp(-dt * 10)); // (the coil eases in as the charge builds)
   const c = st.coil, top = c > 0.001 ? clamp01(1 - Math.abs(u - (WIND_OF[hold] ?? WIND) * h) / (0.25 * h)) * c : 0;
   // the chain: torso ahead, hand on time, weapon behind
@@ -614,6 +627,10 @@ function wristPoseBlow(P, W, s, H, fpm, gw) {
   let l = K.l ? kv(u, K.l).slice() : null;
   // exaggerate away from the guard (a finisher's wind-up further back, its follow-through further round)
   if (E !== 1) { for (let i = 0; i < 5; i++) b[i] = K.g.b[i] + (b[i] - K.g.b[i]) * (i ? E : 1 + (E - 1) * 0.35); f[1] *= E; w *= 1 + (E - 1) * 0.5; } // (the turn hardly: a body turned further than the arm can follow only wrenches the shoulder)
+  // the smear: through the fastest part of the strike (top → impact) the hand is thrown out a little wider on its arc,
+  // away from the shoulder — the stretch an animator draws on the smear frame — and snaps back in for the impact
+  if (go) { const tp = (WIND_OF[hold] ?? WIND) * h, sk = Math.sin(Math.max(0, Math.min(1, (u - tp) / Math.max(0.01, h - tp))) * Math.PI) * (0.06 + 0.06 * heavy + (s.fin ? 0.03 : 0));
+    if (sk > 0) { const sh = P.R.armR.position, dx = r[0] - sh.x, dy = r[1] - sh.y, dz = r[2] - sh.z, L = Math.hypot(dx, dy, dz) || 1; r[0] += dx / L * sk; r[1] += dy / L * sk; r[2] += dz / L * sk; } }
   // the charge: coiled tighter at the top of the wind-up — further back, lower, trembling with it
   if (top > 0) {
     for (let i = 0; i < 3; i++) r[i] += (K.top.r[i] - K.g.r[i]) * 0.22 * top;
@@ -625,20 +642,28 @@ function wristPoseBlow(P, W, s, H, fpm, gw) {
   // standing, the feet take a fighting stance and step into the blow; walking, the legs keep walking and the body
   // only leans (the squash and the step mostly left to the legs that are free to give them)
   const spd = s.speed, standT = spd == null ? 0 : 1 - Math.max(0, Math.min(1, (spd - 0.15) / 0.6));
-  st.standW += (standT - st.standW) * (1 - Math.exp(-dt * 8));
+  // (into the stance over a moment as the figure stops; out of it at once as it sets off — the walk has the feet
+  // from its first step: held in the stance, they were drawn along the floor under the moving body)
+  st.standW += (standT - st.standW) * (1 - Math.exp(-dt * (standT < st.standW ? 30 : 8)));
   const sw = fpm ? 0 : st.standW, bodyK = fpm ? 0.55 : 1, dyK = 0.3 + 0.7 * sw;
   r = inertia(st, 'r', r, dt, jump); b = inertia(st, 'b', b, dt, jump); f = inertia(st, 'f', f, dt, jump);
   const ww = inertia(st, 'w', [w], dt, jump)[0];
   if (l) l = inertia(st, 'l', l, dt, jump);
   const pr = inertia(st, 'pr', K.pr, dt, jump), pl = inertia(st, 'pl', K.pl, dt, jump); // (the elbows' poles too: a new blow's elbow comes round, not across)
+  // (where the walk — or whatever plays under the arms — has the feet, before the body is moved over them)
+  const part = sw > 0.001 && sw < 0.999; if (part) { ankleNow(P, 'L', _aL); ankleNow(P, 'R', _aR); }
   P.tweak({ ry: b[0] * bodyK, rx: b[1] * bodyK, rz: b[2] * bodyK, dy: (b[3] - 0.025 * sw) * dyK, dz: b[4] * (0.4 + 0.6 * sw) });
   if (sw > 0.001) {
     P.hips(0.4, b[2]);
     const HX = P.HX, fz = f[1];
     // front foot: lifted as the weight goes back, stepped in on the blow; the back foot drags up after a long step
-    const fy = s.footY || 0, fL = [HX + STANCE_F[0] * sw, STANCE_F[1] + fy + f[0] * sw, (STANCE_F[2] + fz) * sw];
-    const fR = [-HX + STANCE_B[0] * sw, STANCE_B[1] + fy, (STANCE_B[2] + 0.3 * Math.max(0, fz - 0.15)) * sw];
+    const fy = s.footY || 0, fL = [HX + STANCE_F[0], STANCE_F[1] + fy + f[0], STANCE_F[2] + fz];
+    const fR = [-HX + STANCE_B[0], STANCE_B[1] + fy, STANCE_B[2] + 0.3 * Math.max(0, fz - 0.15)];
+    // (part-way between walking and standing: each foot part-way from where the walk has it to its place in the
+    // stance — never held under the hips while the body moves — and rolled part-way from the walk's heel or toe to flat)
+    if (part) { for (let i = 0; i < 3; i++) { fL[i] = _aL[i] + (fL[i] - _aL[i]) * sw; fR[i] = _aR[i] + (fR[i] - _aR[i]) * sw; } }
     P.foot('L', fL); P.foot('R', fR);
+    if (part) { const aL = P.R.ankleL, aR = P.R.ankleR; if (aL) aL.rotation.x -= (1 - sw) * (_aL[3] - pitchNow(P, 'L')); if (aR) aR.rotation.x -= (1 - sw) * (_aR[3] - pitchNow(P, 'R')); }
   }
   // (a hand drawn in close to its own shoulder folds the arm shut, and an arm folded shut has no good way to turn: the
   // elbow flips round it in a frame. So a hand is kept a forearm's length off the shoulder, eased, never snapped)
@@ -655,17 +680,11 @@ function wristPoseBlow(P, W, s, H, fpm, gw) {
   if (gw && !K.aim) gw.holder.rotation.x = ww;
   // the safety net (as anims.js Animator.update): a shoulder or an elbow that still jumps — an arm turning faster than
   // any real one (110 rad/s; a fast cut is ~40) as the solver changes its mind — has the jump eased out over a few hundredths of a second
-  const J = st.j || (st.j = {}), fade = 1 - Math.exp(-dt / 0.045);
-  for (const nm of POP_JOINTS) {
-    const p = P.R[nm]; if (!p) continue; let e = J[nm];
-    if (!e) e = J[nm] = { raw: p.quaternion.clone(), out: p.quaternion.clone(), off: new THREE.Quaternion() };
-    if (p.quaternion.angleTo(e.raw) > POP_RATE * dt) e.off.copy(e.out).multiply(_qt.copy(p.quaternion).invert());
-    e.raw.copy(p.quaternion); e.off.slerp(_qid, fade);
-    p.quaternion.premultiply(e.off); e.out.copy(p.quaternion);
-  }
+  // (popfilter.js, the same net as the Animator's: st.pf.count says how often it has fired)
+  (st.pf || (st.pf = new PopFilter(POP_JOINTS, { rate: POP_RATE, fade: POP_FADE }))).apply(P.R, dt);
   K.wrist = true; return K;
 }
-const POP_JOINTS = ['armL', 'armR', 'elbowL', 'elbowR'], POP_RATE = 110, _qt = new THREE.Quaternion(), _qid = new THREE.Quaternion();
+const POP_JOINTS = ['armL', 'armR', 'elbowL', 'elbowR'], POP_RATE = 110, POP_FADE = 0.1; // (each joint on its own; eased out over a tenth of a second)
 
 export function poseArms(P, W, s = {}) {
   const R = P.R; R.torso.updateMatrix();

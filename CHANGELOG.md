@@ -4,10 +4,157 @@ Versions are git tags (`v0.1.0`, …). A game pins one by the submodule commit i
 what a game has to call or pass (a renamed export, a new required `configure…` call, a different look field) under
 **Breaking** so you know to touch the games when you update them.
 
+## Unreleased — swords, bows and spells
+
+Nothing breaking. Everything is opt-in through `import './src/rpg.js'`.
+
+- **Setting off without a slide** (`src/anims.js`): `anim.locomote(speed, { ph, plant: true })` starts the stride at
+  phase `ph` with each foot where it stands now — the planted one stays on the ground as the body leaves, the other
+  lifts from where it stood (no `ph`: the back foot steps first). For a game that eases its figure's speed up from 0.
+  Without `plant`, as before.
+- **The weapon stance lets go of the feet** (`src/armpose.js` `poseArms`): setting off, the fighting stance held both
+  feet under the hips for most of a second (its weight eased out slowly, and any weight at all placed the feet), so
+  an armed figure glided before its first step. The stance's weight now drops at once as the figure moves, and
+  part-way the feet are blended from where the walk has them to the stance, the foot's roll with them.
+- **Crossbow clips fixed** (`src/rpg/ranged.js`): `crossbow_aim` and `crossbow_fire` seat the butt in the right
+  shoulder's pocket (raised towards the eye, so a big cartoon head sights down the tiller instead of the stock running
+  through its jaw) and point the tiller straight ahead of the figure — it followed the turned torso before, so every
+  bolt went ~18° right. The crossbow is held in the trigger fist and turned along the shot (`xbPoint`: level, prod
+  horizontal) rather than laid between two fists, which drooped nose-down whenever the fore hand fell short.
+- **Juicier blows** (`src/armpose.js`): every blow exaggerated a little (×1.1), finishers and heavy blows more
+  (+0.4 / +0.6), and a smear stretch: through the fastest part of the strike the hand is thrown wider on its arc.
+
+- **RPG clips** (`src/rpg.js`, `src/rpg/`): three new categories, `melee`, `ranged` and `magic`. Each family has an
+  idle loop, and every one-shot begins and ends on that idle's pose. Impacts fire `hit` events, bows `loose`,
+  spells and throws `release`.
+  56 clips:
+  - *melee* (24): `sword_idle`, `sword_slash`, `sword_backhand`, `sword_thrust`, `sword_combo`, `shield_block`,
+    `shield_bash`, `parry_riposte`, `sword_draw`, `warcry`, `leap_strike`, `greatsword_idle`, `greatsword_cleave`,
+    `greatsword_sweep`, `greatsword_spin`, `hammer_slam`, `axe_chop`, `mace_bash`, `dagger_idle`, `dagger_flurry`,
+    `dagger_backstab`, `spear_idle`, `spear_thrust`, `spear_sweep`
+  - *ranged* (13): `bow_idle`, `bow_draw`, `bow_aim`, `bow_shoot`, `bow_rapid`, `bow_volley`, `crossbow_idle`,
+    `crossbow_aim`, `crossbow_fire`, `crossbow_reload`, `throw_knife`, `throw_javelin`, `throw_flask`
+  - *magic* (19): `cast_idle`, `cast_idle_orb`, `staff_idle`, `cast_bolt`, `staff_bolt`, `wand_flick`, `cast_channel`,
+    `cast_charge` → `cast_release`, `cast_nova`, `cast_ward`, `cast_heal`, `cast_buff`, `cast_summon`, `cast_meteor`,
+    `cast_cone`, `cast_ritual`, `cast_levitate`, `cast_blink`
+- **Props** (`src/rpg/props.js`): blades, hafts, shields, a bow whose string follows the drawing hand, crossbow,
+  thrown weapons, staff, wand, tome, quiver and scabbard. Unlit spell effects (`orb`, `fireball`, `frost`, `spark`,
+  `rune`, `beam`, `ward`, `halo`, `smear`) can be recoloured with `tintSpell(anim, colour)`.
+- `anims.js`: `defineClip()`, `addCategory()` and `KIT` for clips written in other modules. Clip meta can carry
+  `gaze`. New aim axis `'w+'` keeps a blade from swapping ends. New prop spec `loose: true` holds a two-hand prop
+  without turning the hands to it (a nocked arrow). New `Poser.pull(id, k)`, plus a prop builder's
+  `userData.follow(P, rec, mirrored)` hook, called each time props are placed.
+- `animprops.js`: `registerProps({ hand, torso, set, fx, hold })` adds whole families of props. `PROP_IDS` now reflects
+  props registered later.
+- Tools: `tools/sheet.mjs` and `examples/sheet.html` render headless contact sheets. `motioncheck` and `selftest`
+  cover the RPG clips. `viewer.html` groups clips by category, replays one-shots, and has spell colours and mirroring.
+
+## Unreleased — the animation review
+
+Nothing a game already calls has changed, except `Animator.capture()` (internal), which now returns a flat
+`Float64Array` rather than per-part objects. Everything new is opt-in.
+
+**Animator** (`anims.js`, `popfilter.js`)
+- A clip fading out keeps its own props in hand, posed as it poses them, until the fade ends (a glass no longer
+  vanishes mid-gesture); props both clips hold are shared.
+- Crossfades put each hand and foot on the blend of both clips' ends, so planted feet don't slide and two-handed holds
+  stay together (worst hand drift on a fade 14 → 8 cm; worst pop 5.7× → 1.3×).
+- New `anim.locomote(speed, { run, style, turnRate })`: the shared gait at any speed, with smooth speed changes, a lean
+  into turns, crossfades in and out of clips, and footsteps.
+- New layers: `anim.layer(name, clip, { mask, weight, fade, mirror })`, e.g. walking while smoking on the right arm.
+- New `play(id, { mirror: true })` mirrors any clip, props and gaze included.
+- New clip `events: [{ u, ev, ...data }]`, `anim.on()` / `anim.off()` / `anim.events`, automatic `footstep` events; new
+  `anim.rootDelta` and `anim.rootMotion`.
+- **Feet that hold**: `anim.footLock = true` keeps each planted foot where it came down, facing the same way, while the
+  game turns or moves the figure in ways the gait doesn't expect (turning at 1.5 rad/s: 8 cm of drift → 0.3 cm). The
+  hold eases off at the start of the swing; a foot the leg can't keep slides rather than pops.
+- **Ground**: `anim.ground = (x, z) => y` (and optionally `groundNormal`) puts the feet on the ground and stands them to
+  the slope within the ankle's range; swinging feet clear the higher of the two heights, and the hips drop for the
+  lower foot. Works with locomote, the walk and step clips and `{ lockFeet: true }` clips (`idle`, `stand`); ignored
+  when unset. `people.js`: `gaitIO()` and an optional 7th `io` argument to `poseGait`.
+- `locomote()` no longer slides the planted foot on a change of speed (1.2 → 0.3 m/s mid-step: 4.4 cm → 0.15 cm).
+- New `anim.lod` (1: cheaper solves; 2: also poses every `lodStep`-th update and skips the face) and `anim.faceLod`.
+- One pop safety net (`popfilter.js`) shared with `armpose.js`; trips are counted (`anim.popCount`, `anim.pops`) and
+  `tools/motioncheck.mjs` reports them as `net`.
+- About 3× less garbage per update (16 → 7–8 KB); `key()` binary-searches and allocates nothing, with identical
+  results. The clip length `ease()` / `win()` read now lives on the Poser (`Poser.dur`; 1 s outside a clip).
+
+**Clips** (`anims.js`, `people.js`, `mocap.js`)
+- `tools/motioncheck.mjs`: all 150 clips smooth (18 were flagged), and the safety net never fires (it did in bat,
+  drop_kick and dodge_roll: an elbow pole the reach passed through, and captured feet turned into the floor — `mocapPose`
+  now rocks them on the heel or ball as `Poser.foot` does, and `footOff` / `levelAngle` no longer flip or wrap).
+- `tools/selftest.mjs` also runs every `tools/test-*.mjs` (animator, face, feet, merge).
+- Loop seams removed from beckon, argue, knuckles, count_money, bongos, mambo and fire_pistol: each loop now starts
+  mid-movement rather than on a strike or a tap.
+- Elbow flips fixed in idle_heat, salute, toast, dominoes, molotov, pitch, bat and death_crumple (steady poles, keyed
+  paths; new clip helper `thru()`, a Catmull-Rom through points, for sweeping arcs).
+- `poseGait`: hip height and leg reach rounded off, so the run and sprint knees no longer kink; the sprint's arms ease
+  into their stop. `footLevel`: the ankle fades out as its turn nears half round, instead of wrapping in a frame
+  (drop_kick).
+- `mocap.js`: the torso turn is interpolated as quaternions, so a tumbling take can't twist; the channels are unchanged.
+- `tools/mocap/bake.py`: all six FBX rotation orders, with pre- and post-rotations; `--selftest` checks them.
+
+**Crowds** (`merge.js`, new)
+- `mergePerson(person, opts)`: folds a figure's rigid parts into one skinned mesh per material, using the rig itself as
+  bones: a crowd figure goes from 16 draw calls to 5, a hero's body from 27 to 16 (8 with `{ head: true }`). Hand
+  shapes carry over (the original hand meshes stay as the data holders), nothing that reads the rig changes, and
+  `undo()` restores the figure.
+
+**Faces and speech** (`lipsync.js`, `visemes.js`, `gaze.js`, `moods.js`, `expressions.js`, `facemesh.js`)
+- The mouth stays on the heard sound to the end: it no longer stops up to 300 ms early on high-latency outputs.
+- Mouth tracks save and load (`toJSON` / `MouthTrack.fromJSON`) and can be built from TTS timings (`fromCues` for the
+  package's, Oculus or Azure visemes; `fromAlignment` for ElevenLabs). `talker.say` plays any track with `.audio`.
+- `Talker` takes an optional `clock` and `rng` for repeatable captures; `sayText` takes `start`; `setMoodRng()`.
+- Faces read better while talking: no smile on sad or angry faces, emphasis goes into the brow the face is wearing, the
+  lips round ahead of the coming vowel, and stressed syllables are stronger.
+- Eyes: blinks close fast and open slowly, sometimes only half way, and come at pauses and big eye shifts; small eye
+  jumps every 0.5–2 s; eyes move between the viewer's eyes and mouth, and often glance away as a line starts.
+- Live lip-sync behaves the same at any frame rate, and `stop()` unplugs its analyser (`dispose()`).
+- Cheaper heads: one head world-matrix update per talker per frame, partial crowd morph uploads (`addUpdateRange`),
+  shared face materials, and alignment cost that grows only with the line's length.
+- Fixes: a negative `wide` turning lips inside out, crowd owls ignoring their beak, `*asides*` shifting the timing of
+  every later word, fast lines (`rate`) mistiming repeated sounds, `parseEx` rejecting names with digits or `_`.
+
+## Unreleased — moving like motion capture
+
+Nothing a game already calls has changed. The clips move the way the motion-captured takes in Mixamo's library do:
+no jolts where a move starts and stops, no corners in a hand's path, no joint that flips between one frame and the
+next. `tools/motioncheck.mjs` measures it (pops, kinks in m/s, loop seams): against the clips before this, the worst kink of the
+median clip is down from 0.39 to 0.14 m/s, and the 2-rad ankle snaps, 10–16 cm elbow flips and hand jumps are gone.
+
+- **Motion-captured clips** (`mocap.js`, new; `anims.js` `mocapPose`): six Mixamo takes retargeted onto the rig as its
+  own targets — torso, hip line, hands from the shoulders, elbow and knee ways, feet and their pitch, the hands'
+  turn — so the IK plays them on any figure (broader cartoon shoulders keep the take's reach; the bigger head and
+  deeper trunk are kept out of the floor). `jump`, `block` and `dodge_roll` are now the captured takes (longer: 2.07,
+  1.7 and 1.2 s; the roll's `move` is 4.9 m/s, from a sprint); new clips `excited` (social), `drop_kick` and
+  `knee_combo` (brawl). `tools/mocap/bake.py <folder>` bakes more Mixamo FBX takes into `mocap.js` (numpy; no FBX SDK).
+- **Eases are minimum-jerk** (`sm`: 6t⁵ − 15t⁴ + 10t³, was smoothstep): speed and acceleration start and end at nothing.
+  New `pos(x)` / `mag(x)`: max(0, x) and |x| rounded off at 0 — the clips' 41 half-wave sines and 13 bounces, and the
+  walk's hip dip, run landing, arm drive and elbow lift (`people.js`), no longer have a corner twice a cycle.
+- **`key()` is C2**: a quintic through each key's value, slope and an acceleration shared by the pieces either side,
+  so a hand's path has no jolt at every key (still monotone: no overshoot, holds stay held).
+- **A move takes time**: `win()` and a clip's time eases (`ease(a, b, u)`, new; the clips' `sm(a, b, u)` now use it)
+  last at least 0.14 s at the clip's own length (`CLIP_DUR`, set by the Animator), widened about their middles and
+  never across the ends of a loop. A front kick's foot peaked at 22 m/s, a laugh's slap at 16, a salute at 8.6; now
+  11, 8 and 5.4 (the takes: 5–11 for a whole leaping body).
+- **Fixes to pops**: an ankle wrapping round past ±π (`footLevel`, `levelAngle`: measured from the middle of its range,
+  and faded out where up lies along the hinge or the leg is turned over); a foot flipping from pointed to flexed
+  (`footOff` blends the two and checks the sole's edges); the foot's second solve no longer switched on by a threshold;
+  an elbow swinging round as a forearm's roll passes half a turn (`setHandQ`); the body bulk now closed off at the neck
+  and hips, and the elbow eased off it over a depth, by how much of the way out is still in it (`clear`). Clips: `dice`
+  (the throw unwinds the reach), `bat` (lead elbow), `pitch` (the hand round the side), `idle_heat` (the hand turned at
+  the brow), `laugh`, `salute`, `reload`, `machete_attack`, `pistol_whip` (more time for the fastest moves).
+- `tools/motioncheck.mjs [clips]`: the smoothness report. `FACE0` (faceless figures) gains `back` and `crown`.
+
 ## Unreleased — feet on the ground
 
 Nothing a game already calls has changed. Every sculpted figure gets ankles, and everything that poses legs uses them.
 
+- **Phonemes timed to the voice** (`lipsync.js` `AlignedLipSync`, new): give it a line's text and the recording of it
+  (an `AudioBuffer`, or `{ audio, sr }`) and the mouth gets the text's phonemes, with their timing stretched onto the
+  recording by dynamic time warping (expected loudness of each phoneme against the clip's measured loudness). The
+  audio is never changed. It's a `MouthTrack` like `LipSync`, so `talker.say(track, ctx, dest)` plays it.
+  `AlignedLipSync.load(ctx, urlOrArrayBuffer, text)`; `timeAt(charIndex)` says when the voice reaches a character.
 - **Ankles** (`people.js`, `rigparts.js`): a sculpted leg's shoe hangs from a pivot at the ankle (`rig.ankleL` /
   `ankleR`, under the knee; part `'foot'` of `sculptLimb`, `ankleOf`). `resetJoints` zeroes them. `footLevel(R, side,
   pitch)` turns a foot flat to the ground (or pitched, + toes up). The boxy figures and robots have none, as before.

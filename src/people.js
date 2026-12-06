@@ -730,7 +730,8 @@ export function* makePersonSteps(L, mat) {
 // reach), so its feet would hang in the air (or sink). Each time its matrix is made the figure is moved down (up) its
 // own y by the difference between where the lower foot is and where a full-length leg's would be in the same pose —
 // standing, it's stood on the ground; lying, hardly moved; mid-stride, the planted foot stays planted. Nothing that
-// places or poses the figure has to know. g.userData.seated: sat on something that carries the hips (a mount): no drop.
+// places or poses the figure has to know. g.userData.seated: sat on something that carries the hips (a mount): no drop;
+// g.userData.sitW (the Animator's, 0..1): sat on a real seat, likewise (eased in and out with the clip).
 const _lk = new THREE.Vector3();
 const legDown = (leg) => { _lk.set(0, -0.5, 0).applyQuaternion(leg.userData.joint.quaternion); _lk.y -= 0.5; return _lk.applyQuaternion(leg.quaternion).y; };
 function standOn(g, k) {
@@ -738,8 +739,9 @@ function standOn(g, k) {
   g.updateMatrix = function () {
     compose.call(this);
     if (this.userData.seated) return;
+    const w = this.userData.sitW || 0; if (w >= 1) return; // (sat on a seat: the seat carries the hips, the short legs hang — anims.js Poser.sit)
     const a = 0.88 * legDown(R.legL), b = 0.88 * legDown(R.legR), ya = R.legL.position.y, yb = R.legR.position.y;
-    const drop = Math.min(ya + k * a, yb + k * b) - Math.min(ya + a, yb + b), e = this.matrix.elements;
+    const drop = (1 - w) * (Math.min(ya + k * a, yb + k * b) - Math.min(ya + a, yb + b)), e = this.matrix.elements;
     e[12] -= e[4] * drop; e[13] -= e[5] * drop; e[14] -= e[6] * drop;
   };
 }
@@ -749,9 +751,13 @@ function standOn(g, k) {
 // Magpies — so a sprinting player and a chasing raider move their legs at exactly the same rate.
 // ph is a phase in radians (one stride cycle = 2π); integrate it with gaitRate(speed) * dt.
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// the minimum-jerk ease (as anims.js sm), and max(0, x) rounded off at 0 (exact past ±e): the half-waves the walk is
+// built from (the hips' dip, the arms' drive across, the elbows' lift) start and stop without a jolt
+const sm5 = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * t * (t * (6 * t - 15) + 10); };
+const pos = (x, e = 0.12) => x * sm5(-e, e, x);
 // (walkStride / runStride: the longest stride pair, m, a leg of this length can plant without skating — past it the
 // legs step faster instead of further)
-export const GAIT = { walkHz: 1.0, runHz: 1.45, runFrom: 4.8, runTo: 7.5, walkStride: 1.5, runStride: 3.6 };
+export const GAIT = { walkHz: 1.0, runHz: 1.3, runFrom: 4.8, runTo: 7.5, walkStride: 1.5, runStride: 5.0 };
 // 0 = walking, 1 = running; 'run' forces the running cycle whatever the speed (a number 0..1: at least that much run,
 // for a figure easing from a walk into a jog — the player's: src/player.js)
 export function runBlend(speed, run = false) { const r = smooth(GAIT.runFrom, GAIT.runTo, speed); return run === true ? 1 : typeof run === 'number' ? Math.max(r, Math.min(1, run)) : r; }
@@ -785,8 +791,18 @@ export function footLevel(R, s, p = 0, w = 1) {
   const a = R['ankle' + s]; if (!a) return;
   // which way is up, seen from the shin: pitch the foot (about x) and roll it (about z) to stand on it
   _lu.set(0, 1, 0).applyQuaternion(_lq.copy(R['leg' + s].quaternion).multiply(R['knee' + s].quaternion).invert());
-  const ax = Math.max(ANKLE_MIN, Math.min(ANKLE_MAX, Math.atan2(_lu.z, _lu.y) - p)), az = Math.max(-0.3, Math.min(0.3, -Math.asin(Math.max(-1, Math.min(1, _lu.x)))));
-  a.rotation.set(ax * w, 0, az * w);
+  // (the turn measured round from the middle of the ankle's range, so a shin swung up past level — a kick — holds the
+  // foot at the end of its range it was nearer, instead of wrapping round to the other end in a frame)
+  // And with the shin rolled so far that up lies along the ankle's hinge (a high kick), no pitch of the foot levels it:
+  // the nearer to that, the more the foot is left in line with the shin, rather than spun half a turn in a frame.
+  // And a leg turned over (a tumble, a roll: the knee below the ankle) has no ground to stand its foot on: the foot
+  // is left in line with the shin there too, instead of being turned half round to face a floor that's overhead.
+  const sy = _lk.set(0, 1, 0).applyQuaternion(_lq.invert()).y;
+  const AC = (ANKLE_MIN + ANKLE_MAX) / 2, lv = Math.atan2(_lu.z, _lu.y) - p - AC, lw = smooth(0.12, 0.4, Math.hypot(_lu.y, _lu.z)) * smooth(-0.35, 0.05, sy);
+  // (and faded out as the turn nears half round from the middle of the range, where it wraps from one end to the other)
+  const lvw = Math.atan2(Math.sin(lv), Math.cos(lv)), lw2 = lw * smooth(Math.PI, Math.PI - 0.5, Math.abs(lvw));
+  const ax = lw2 * Math.max(ANKLE_MIN, Math.min(ANKLE_MAX, AC + lvw)), az = Math.max(-0.3, Math.min(0.3, -Math.asin(Math.max(-1, Math.min(1, _lu.x)))));
+  a.rotation.set(ax * w, 0, az * lw * w);
 }
 // pose a rig { torso, legL, legR, armL, armR } mid-stride. Rotation.x < 0 swings a limb forward.
 // Keyed after the classic cycles (Richard Williams, The Animator's Survival Kit; Muybridge's plates):
@@ -802,7 +818,11 @@ export function footLevel(R, s, p = 0, w = 1) {
 // Overlapping action throughout: the arms trail the legs a little, the forearms trail the upper arms more, the
 // shoulders counter-turn against the hips, and a runner leans in with speed and pumps the arms across the chest.
 const fr = (x) => x - Math.floor(x);
-function footAt(o, ph01, S, beta, b, a, fast, liftK = 1, rollK = 1) {
+// st (Animator.locomote only; null for everyone else, who get exactly what they always did): the foot's own record
+// from one call to the next — { on, st, u, z, zl } — so a planted foot is carried back by the ground actually covered
+// since it came down (the stride now × the phase gone by: the speed now × the time) rather than placed by the stride
+// for the speed now, which slid it as the speed changed mid-step; and the swing leaves from where it really lifted.
+function footAt(o, ph01, S, beta, b, a, fast, liftK = 1, rollK = 1, st = null) {
   // the foot's own phase: 0 its heel strikes, beta it leaves the ground, 1 it strikes again
   // (the planted stretch sits back from the hip: a heel lands not far ahead, but the push off the toes is well behind)
   const w = 1 - b, z0 = -S * (0.05 * w + 0.05 * b);
@@ -811,17 +831,25 @@ function footAt(o, ph01, S, beta, b, a, fast, liftK = 1, rollK = 1) {
   if (ph01 < beta) { // stance: planted, the body passing over it
     const f = ph01 / beta;
     z = z0 + S * (beta / 2 - ph01); lift = 0;
+    // (no further back than a few cm past where the gait lifts it, though: speeding up hard, a foot carried back by the
+    // ground covered would go out of the leg's reach — its stance is that much longer than the stride allows — and
+    // pull the hips down after it; there it gives, softly)
+    if (st) { if (st.on && st.st && ph01 >= st.u && ph01 - st.u < 0.5) { const lim = z0 - S * beta / 2 - 0.04; z = lim + pos(st.z - S * (ph01 - st.u) - lim, 0.03); } st.z = z; st.st = true; st.zl = NaN; }
+    o.zp = z; o.sw = -1; o.z1 = z;
     // walk: heel strike rolling flat by 15%, heel off from 55%, up on the toes at the push; run: flat by 10%, off from 45%
     const strike = (w * 0.26 + b * 0.06) * (1 - smooth(0, w * 0.17 + b * 0.1, f));
     const off = (w * 0.62 + b * 0.95) * smooth(w * 0.55 + b * 0.42, 1, f) ** 1.6;
     p = strike - off;
   } else { // swing: lifted and carried through to the next strike (a Hermite, leaving and landing at the ground's speed)
-    const u = (ph01 - beta) / (1 - beta), d = 1 - beta, P0 = z0 - S * beta / 2, P1 = z0 + S * beta / 2, M = -S * d;
+    const u = (ph01 - beta) / (1 - beta), d = 1 - beta, P1 = z0 + S * beta / 2, M = -S * d; let P0 = z0 - S * beta / 2;
+    if (st) { if (st.on && st.st) st.zl = st.z; else if (!st.on) st.zl = NaN; st.st = false; if (st.zl === st.zl) P0 = st.zl; }
     const u2 = u * u, u3 = u2 * u;
     z = (2 * u3 - 3 * u2 + 1) * P0 + (u3 - 2 * u2 + u) * M + (-2 * u3 + 3 * u2) * P1 + (u3 - u2) * M;
+    o.zp = z; o.sw = u; o.z1 = P1;
     // the walker's toes just clear the ground; the runner's heel kicks up behind, early in the swing
     // (the runner's: up fast behind, held as the knee drives through with the foot under it, then reaching down to land)
-    lift = w * 0.055 * Math.sin(Math.PI * u ** 0.85) + b * (0.3 + 0.14 * fast) * smooth(0, 0.32, u) * (1 - 0.4 * smooth(0.3, 0.65, u)) * (1 - smooth(0.68, 1, u));
+    // (the walker's lift skewed early, as the toes leave the ground, yet leaving it at no speed: u^0.85 started it at an infinite one)
+    lift = w * 0.055 * Math.sin(Math.PI * (u + 0.3 * u * (1 - u) * (1 - u))) * sm5(0, 0.08, u) + b * (0.3 + 0.14 * fast) * smooth(0, 0.32, u) * (1 - 0.4 * smooth(0.3, 0.65, u)) * (1 - smooth(0.68, 1, u));
     const pw = u < 0.5 ? -0.62 + 0.7 * smooth(0, 0.5, u) : 0.08 + 0.18 * smooth(0.5, 1, u);   // toes up through the swing
     const pr = u < 0.45 ? -0.95 + 0.85 * smooth(0, 0.45, u) : -0.1 + 0.16 * smooth(0.45, 0.95, u);
     p = w * pw + b * pr;
@@ -834,9 +862,14 @@ function footAt(o, ph01, S, beta, b, a, fast, liftK = 1, rollK = 1) {
   // which stays where a flat foot's would be: (y, z) of the pivot, then back up the foot to the ankle
   const pz = p >= 0 ? HEEL_Z : BALL_Z, cp = Math.cos(p), sp = Math.sin(p);
   o.y = lift - (-ANKLE_H * cp + pz * sp); o.z = z + pz - (ANKLE_H * sp + pz * cp); o.p = p;
+  if (st) { st.u = ph01; st.on = true; }
   return o;
 }
-const _fL = { y: 0, z: 0, p: 0, rel: 0 }, _fR = { y: 0, z: 0, p: 0, rel: 0 };
+const _fL = { y: 0, z: 0, p: 0, rel: 0, zp: 0, sw: -1, z1: 0 }, _fR = { y: 0, z: 0, p: 0, rel: 0, zp: 0, sw: -1, z1: 0 };
+// what poseGait tells the Animator about each foot (its io.L / io.R, if given one): stance (planted), x and z (where
+// the foot stands, the flat foot's place under the ankle, figure frame), sw (the swing's fraction, -1 planted), z1
+// (where the swing will land). With io.integ the planted foot is carried by the ground covered (footAt's st).
+export function gaitIO() { const f = () => ({ on: false, st: false, u: 0, z: 0, zl: NaN, stance: false, x: 0, zp: 0, sw: -1, z1: 0 }); return { integ: false, L: f(), R: f() }; }
 // ---- walk styles: laid over the shared walk (a runner runs alike), each still planting its feet where they land.
 //   sway     the hips swinging over each standing foot, the feet set in a line, the arms close
 //   swagger  the shoulders rolling, the arms swinging wide, leaning back a touch
@@ -860,7 +893,7 @@ let gaitPicker = null;
 export function setGaitPicker(fn) { gaitPicker = fn; }
 export function gaitOf(L) { return L && L.gait !== undefined ? L.gait : gaitPicker ? gaitPicker(L) : null; }
 const hash01 = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-export function poseGait(R, ph, speed, run = false, hands = true, style = null) {
+export function poseGait(R, ph, speed, run = false, hands = true, style = null, io = null) {
   const { torso, legL, legR, armL, armR } = R, SX = R.sx || 0.22, HX = R.hx || 0.09;
   const b = runBlend(speed, run), a = smooth(0.05, 1.2, speed); // a eases the stride in/out when starting & stopping
   const s = Math.sin(ph), c = Math.cos(ph), w = 1 - b;
@@ -869,20 +902,21 @@ export function poseGait(R, ph, speed, run = false, hands = true, style = null) 
   const G = typeof style === 'string' ? GAIT_STYLES[style] : style, k = G ? w * a : 0, gs = (n, d = 0) => (G && G[n] !== undefined ? d + (G[n] - d) * k : d);
   // the stride: one pair of steps per cycle of ph, as long as the ground covered in it
   // a runner's foot is down for no more of the stride than the leg can sweep (~0.8 m), so the faster, the more flight
-  const S = speed / (gaitRate(speed, run) / (2 * Math.PI)), beta = w * 0.58 + b * Math.max(0.22, Math.min(0.42, 0.8 / Math.max(0.01, S)));
+  const S = speed / (gaitRate(speed, run) / (2 * Math.PI)), beta = w * 0.58 + b * Math.max(0.16, Math.min(0.42, 0.8 / Math.max(0.01, S)));
   // (the left heel strikes at ph = 3π/2, where the old swung legs had the left one furthest forward)
   const lim = gs('limp'), lift = gs('lift', 1), roll = gs('roll', 1);
-  const uL = fr(ph / (2 * Math.PI) + 0.25), fL = footAt(_fL, uL, S, beta, b, a, fast, lift, roll), fR = footAt(_fR, fr(uL + 0.5), S, beta, b, a, fast, lift * (1 - 0.7 * lim), roll * (1 - 0.7 * lim));
+  const ig = io && io.integ;
+  const uL = fr(ph / (2 * Math.PI) + 0.25), fL = footAt(_fL, uL, S, beta, b, a, fast, lift, roll, ig ? io.L : null), fR = footAt(_fR, fr(uL + 0.5), S, beta, b, a, fast, lift * (1 - 0.7 * lim), roll * (1 - 0.7 * lim), ig ? io.R : null);
   // the hips: a walker's as high as the planted leg reaches (so the body vaults over it: highest passing the planted
   // foot, lowest with both feet down); a runner's lower, sinking on the landing knee and springing up in the flight
-  const down = Math.max(0, Math.cos(2 * (ph - 0.32))), runDown = Math.max(0, Math.cos(2 * (ph - 0.12)));
+  const down = pos(Math.cos(2 * (ph - 0.32))), runDown = pos(Math.cos(2 * (ph - 0.12)));
   const mid = Math.cos(4 * Math.PI * (uL - beta / 2)); // (1 with either foot under the body)
   const want = 0.9 - w * 0.012 * a - b * a * (0.03 + 0.03 * mid + 0.015 * fast);
-  const Lr = (THIGH + SHIN) * 0.996, reach = (f) => f.y + Math.sqrt(Math.max(0.04, Lr * Lr - f.z * f.z));
+  const Lr = (THIGH + SHIN) * 0.996, reach = (f) => { const q = Lr * Lr - f.z * f.z; return f.y + Math.sqrt((q + 0.04 + Math.sqrt((q - 0.04) * (q - 0.04) + 0.001)) / 2); }; // (√ of max(0.04, q), rounded off: a foot swung far back or forward caps the hips without a corner)
   const ra = reach(fL), rb = reach(fR), soft = (x, y, k) => (x + y - Math.sqrt((x - y) * (x - y) + k)) / 2;
-  const onR = Math.max(0, -c), drunk = gs('drunk');
+  const onR = pos(-c), drunk = gs('drunk');
   // (a limper drops onto the bad leg; a drunk's knees go now and then)
-  const hy = Math.max(want - 0.1, soft(want, soft(ra, rb, 0.0006), 0.0004)) - lim * 0.04 * onR * onR - drunk * 0.015 * (1 + Math.sin(ph * 0.5));
+  const hy = -soft(-(want - 0.1), -soft(want, soft(ra, rb, 0.0006), 0.0004), 0.0004) - lim * 0.04 * onR * onR - drunk * 0.015 * (1 + Math.sin(ph * 0.5));
   const y = hy - 0.9;
   // the weave: where the hips wander (a drunk's, slowly side to side), and where each foot goes down — fixed while
   // it's planted, moved to the next place through its swing — so a weaving walker's feet still don't skate
@@ -896,6 +930,7 @@ export function poseGait(R, ph, speed, run = false, hands = true, style = null) 
     return side * (HX + gs('track')) + x0 + (x1 - x0) * t;
   };
   const xL = place(1, uL, 0.25), xR = place(-1, fr(uL + 0.5), 0.75);
+  if (io) { const A = io.L, B = io.R; A.stance = fL.sw < 0; A.x = xL; A.zp = fL.zp; A.sw = fL.sw; A.z1 = fL.z1; B.stance = fR.sw < 0; B.x = xR; B.zp = fR.zp; B.sw = fR.sw; B.z1 = fR.z1; }
   const lean = a * (b * (0.17 + 0.1 * fast + 0.04 * runDown) + w * 0.02 * down) + gs('lean') + drunk * 0.08 * Math.sin(ph * 0.375 + 1); // (a runner leans in with speed, rocks into each landing)
   const twist = -Math.sin(ph - 0.12) * (0.05 + 0.1 * b) * a * gs('twist', 1) + gs('roll') * Math.sin(ph);  // shoulders counter-rotate against the hips (a beat behind them)
   const sway = c * 0.025 * a * w + gs('rz') * c + drunk * 0.13 * Math.sin(ph * 0.375 + 1) + lim * 0.09 * (onR - 0.3) + gs('roll') * 0.5 * Math.sin(ph); // weight shifts over the stance leg
@@ -914,12 +949,12 @@ export function poseGait(R, ph, speed, run = false, hands = true, style = null) 
   armL.position.set(SX + tx, sy + ty, sz - tw); armR.position.set(-SX + tx, sy - ty, sz + tw);
   const sA = Math.sin(ph - 0.22 + 0.1 * b), sF = Math.sin(ph - 0.6 + 0.3 * b); // (upper arm a beat behind the legs, the forearm a beat behind that)
   const armA = (0.4 + 0.55 * b) * a * gs('arm', 1), bend = -0.35 * b * a, across = 0.14 * b * a, out = gs('out');
-  armL.rotation.set(-armA * sA + bend, 0, 0.05 + out + 0.1 * b - across * Math.max(0, sA)); armR.rotation.set(armA * sA + bend, 0, -0.05 - out - 0.1 * b + across * Math.max(0, -sA));
+  armL.rotation.set(-armA * sA + bend, 0, 0.05 + out + 0.1 * b - across * pos(sA)); armR.rotation.set(armA * sA + bend, 0, -0.05 - out - 0.1 * b + across * pos(-sA));
   armL.scale.y = armR.scale.y = 1;
   // elbows: a walker's forearm lifts a little on the forward swing (late, as it follows); a runner's are bent near a
   // right angle, closing further as the hand comes up in front (a marcher's held near straight)
   const el = gs('elbow', 1);
-  if (R.elbowL) { R.elbowL.rotation.set(-a * (0.12 + 0.3 * w * el * Math.max(0, sF) + b * (0.95 + 0.35 * Math.max(0, sF))), 0, 0); R.elbowR.rotation.set(-a * (0.12 + 0.3 * w * el * Math.max(0, -sF) + b * (0.95 + 0.35 * Math.max(0, -sF))), 0, 0); }
+  if (R.elbowL) { R.elbowL.rotation.set(-a * (0.12 + 0.3 * w * el * pos(sF) + b * (0.95 + 0.35 * pos(sF))), 0, 0); R.elbowR.rotation.set(-a * (0.12 + 0.3 * w * el * pos(-sF) + b * (0.95 + 0.35 * pos(-sF))), 0, 0); }
   // the stroller's hands clasped behind the back: the upper arms back and in, the forearms folded across
   const bh = gs('behind');
   if (bh > 0) {

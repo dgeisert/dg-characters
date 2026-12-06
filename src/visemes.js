@@ -44,9 +44,10 @@ export const VISEME_NAMES = Object.keys(VISEMES);
 // colours for meters and charts
 export const VISEME_COLOURS = { rest: '#d8c8a8', MBP: '#c8323a', FV: '#e07a3a', AI: '#d8a030', E: '#8ab040', O: '#2f8a74', U: '#3a7aa8', WQ: '#5a4a9a', etc: '#a08070', L: '#c060a0', TH: '#a04060', SH: '#4aa0a0' };
 
-// a mouth pose from viseme weights { name: weight } (normalised so the weights needn't sum to 1)
-export function mouthFrom(w) {
-  const m = Object.fromEntries(MOUTH_KEYS.map((k) => [k, 0]));
+// a mouth pose from viseme weights { name: weight } (normalised so the weights needn't sum to 1). out: an object to
+// fill and return instead of a new one (a talker's per-frame reading, which shouldn't make garbage)
+export function mouthFrom(w, out = null) {
+  const m = out || {}; for (const k of MOUTH_KEYS) m[k] = 0;
   let tot = 0; for (const n in w) tot += w[n] || 0;
   if (tot < 1e-6) return m;
   for (const n in w) { const p = VISEMES[n], a = (w[n] || 0) / tot; if (!p || !a) continue; for (const k in p) m[k] += p[k] * a; }
@@ -69,15 +70,27 @@ const VOWEL = new Set(['AI', 'E', 'O', 'U']);
 // → [{ v: viseme, d: seconds, stress }] with pauses as rest. o.marks (an array, optional) is filled with when each
 // character of the text begins (seconds, one more entry than characters: the last is the end of the line), so a
 // voice reporting where it is in the text (a word boundary) can be matched to the track
+// The text is read a character at a time in its own indexing (a voice's charIndex counts the same UTF-16 units), so
+// each character is lowered and stripped of its accent on its own (one in, one out: 'É' → 'e', a loose combining mark →
+// nothing said), and an *aside* (stage directions, not spoken) becomes as many spaces as it had characters — never one
+// space for the lot, which would put every mark after it early by the aside's length.
+const ACCENT = /[\u0300-\u0302\u0304-\u036f]/g; // (not the tilde, U+0303: ñ stays ñ)
+function spoken(text) {
+  const t = String(text); let s = '';
+  for (let i = 0; i < t.length; i++) { const c = t[i].toLowerCase().normalize('NFD').replace(ACCENT, '').normalize('NFC'); s += c.length === 1 ? c : c ? c[0] : '\u0000'; }
+  return s.replace(/\*[^*]*\*/g, (a) => ' '.repeat(a.length));
+}
 export function textToVisemes(text, o = {}) {
   const lang = o.lang === 'es' ? 'es' : 'en', rate = o.rate || 1, D = DIGRAPHS[lang], L = LETTERS[lang];
-  const s = String(text).toLowerCase().normalize('NFD').replace(/[̀-̂̄-ͯ]/g, '').normalize('NFC').replace(/\*[^*]*\*/g, ' ');
+  const s = spoken(text);
   const marks = Array.isArray(o.marks) ? o.marks : null; let T = 0; // (T: how long the track is so far)
-  const out = [], push = (v, d, stress = 0) => { const last = out[out.length - 1]; if (last && last.v === v && v !== 'MBP') { last.d += d * 0.5; T += d * 0.5; return; } out.push({ v, d: d / rate, stress }); T += d / rate; };
+  // (a sound repeated runs on as one, half again as long — at the line's rate, like everything else)
+  const out = [], push = (v, d, stress = 0) => { const last = out[out.length - 1]; if (last && last.v === v && v !== 'MBP') { last.d += d * 0.5 / rate; T += d * 0.5 / rate; return; } out.push({ v, d: d / rate, stress }); T += d / rate; };
   let word0 = true;
   for (let i = 0; i < s.length;) {
     const c = s[i];
     if (marks) marks[i] = T;
+    if (c === '\u0000') { i++; continue; } // (a mark with no letter of its own: said with the one before)
     if (/[.!?;:]/.test(c)) { push('rest', 0.32); i++; word0 = true; continue; }
     if (/[,—–-]/.test(c)) { push('rest', 0.16); i++; word0 = true; continue; }
     if (!/[a-zñ]/.test(c)) { if (out.length && out[out.length - 1].v !== 'rest') { out[out.length - 1].d += 0.03 / rate; T += 0.03 / rate; } i++; word0 = true; continue; }

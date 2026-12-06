@@ -38,6 +38,92 @@ anim.play('walk');
 anim.update(dt);
 ```
 
+### More from the Animator
+
+```js
+anim.play('drink', { fade: 0.25, mirror: true });   // any clip, mirrored left for right (props and gaze too)
+anim.locomote(speed, { run, style, turnRate });     // the shared walk/run at any speed, every frame; play() leaves it
+anim.layer('smoke', 'smoke_cigar', { mask: 'armR', weight: 1, fade: 0.3 }); // a clip over the base pose
+anim.layer('smoke', null, { fade: 0.3 });           // …and off again
+anim.on('footstep', (e) => playStep(e.side));       // clip events (meta `events: [{ u, ev, ...data }]`), footsteps
+anim.update(dt);
+const d = anim.rootDelta, s = person.scale.x;           // root motion: this update's travel, in the figure's frame
+person.position.add(v.set(d.x * s, 0, d.z * s).applyQuaternion(person.quaternion)); person.rotation.y += d.ry;
+```
+
+- Masks: `upper`, `arms`, `armL`, `armR`, `legs`, `head`, `full`, or a list of rig parts. Arms on a layer ride the
+  body under them (a cigar stays at the lips through a walk).
+- `anim.rootDelta` is the movement over the last update, in the figure's own frame (from the clip's `move`, the
+  locomotion speed, and `root()` travel); `anim.rootMotion = true` takes the `root()` travel out of the pose so the
+  game can apply it instead.
+- Crossfades keep the outgoing clip's props in hand until the fade ends, and keep hands and planted feet on the blend
+  of both clips' positions.
+- Feet: `anim.footLock = true` holds each planted foot where it came down (and facing the way it did) while the game
+  turns or moves the figure in ways the gait doesn't expect; `anim.ground = (x, z) => y` (world coordinates, plus an
+  optional `anim.groundNormal = (x, z, out) => out`) stands the feet on uneven ground and slopes, dropping the hips
+  for the lower foot. Both act on `locomote`, the walk and step clips, and clips with `{ lockFeet: true }` (`idle`,
+  `stand`), never on clips moved by `root()`, and are skipped at `lod ≥ 1`. `anim.lockAhead` (default true) takes
+  the figure's matrix as already moved by this update's `rootDelta`; set it false if the game places the figure
+  before `update()`.
+- Level of detail: `anim.lod = 1` (cheaper solves, about half the cost of reach-heavy clips), `2` (also poses every
+  `anim.lodStep`-th update and skips the face); `anim.faceLod = true` skips the face at any level.
+- A shared safety net (`popfilter.js`) eases out a joint that jumps in a frame and counts it: `anim.popCount`,
+  `anim.pops`. `tools/motioncheck.mjs` reports it as `net`; a clip that trips it needs fixing.
+- **Crowds:** call `mergePerson(person)` (`merge.js`) once after `makePerson`. It folds every rigid part into one
+  skinned mesh per material with the rig's own parts as bones, so a passer-by costs 5 draw calls instead of 16. Clips,
+  hand shapes, picking and everything that reads the rig work as before. Hide or recolour parts before merging, or
+  `undo()` and merge again; `{ head: true }` takes the face too.
+
+### Swords, bows and spells (`src/rpg.js`)
+
+An opt-in set of fantasy RPG clips: melee, ranged and magic. Import it once, before playing any of them:
+
+```js
+import { tintSpell } from '../lib/characters/src/rpg.js';
+anim.play('sword_idle');
+anim.play('sword_slash');                      // a one-shot: starts and ends on sword_idle's pose, so it chains
+anim.on('hit', (e) => dealDamage());           // blows fire 'hit', bows and crossbows 'loose', spells and throws 'release'
+// (also 'parry', 'block', 'quake', and the crossbow's 'spanned' and 'loaded')
+anim.layer('cast', 'cast_bolt', { mask: 'upper' }); // a spell over a run
+tintSpell(anim, '#ff7a2a');                    // spell light recoloured (fire, frost, holy…)
+```
+
+- 56 clips in three categories (`clipsIn('melee' | 'ranged' | 'magic')`):
+  - *melee* (24): `sword_idle`, `sword_slash`, `sword_backhand`, `sword_thrust`, `sword_combo`, `shield_block`,
+    `shield_bash`, `parry_riposte`, `sword_draw`, `warcry`, `leap_strike`, `greatsword_idle`, `greatsword_cleave`,
+    `greatsword_sweep`, `greatsword_spin`, `hammer_slam`, `axe_chop`, `mace_bash`, `dagger_idle`, `dagger_flurry`,
+    `dagger_backstab`, `spear_idle`, `spear_thrust`, `spear_sweep`
+  - *ranged* (13): `bow_idle`, `bow_draw`, `bow_aim`, `bow_shoot`, `bow_rapid`, `bow_volley`, `crossbow_idle`,
+    `crossbow_aim`, `crossbow_fire`, `crossbow_reload`, `throw_knife`, `throw_javelin`, `throw_flask`
+  - *magic* (19): `cast_idle`, `cast_idle_orb`, `staff_idle`, `cast_bolt`, `staff_bolt`, `wand_flick`, `cast_channel`,
+    `cast_charge` → `cast_release`, `cast_nova`, `cast_ward`, `cast_heal`, `cast_buff`, `cast_summon`, `cast_meteor`,
+    `cast_cone`, `cast_ritual`, `cast_levitate`, `cast_blink`
+- Each family has an idle loop, and every one-shot in that family begins and ends on the idle's pose.
+- Notes: `leap_strike` travels and `greatsword_spin` turns through `root()`, so set `anim.rootMotion = true` and move
+  the figure by `rootDelta`, or they snap back at the end. `crossbow_fire` ends unloaded: follow it with
+  `crossbow_reload`. `bow_draw` and `bow_rapid` work from `bow_aim`'s full draw. Archers look down the arrow through
+  the face's gaze (`ahead`). A figure without a live face keeps its head on the torso's turn.
+- Props: `sword`, `greatsword`, `dagger`, `axe`, `greataxe`, `mace`, `warhammer`, `spear`, `shield`, `kite`,
+  `buckler`, `bow` (its string follows the drawing hand: `A.pull('bow', k)`), `arrow`, `crossbow`, `bolt`, `javelin`,
+  `xbow` (a crossbow with a working string), `throwing_knife`, `flask`, `staff`, `wand`, `tome`, `quiver`, `scabbard`. Spell effects are unlit and tintable:
+  `orb`, `fireball`, `frost`, `spark`, `rune`, `beam`, `ward`, `halo`, `smear`, `spell_cone`. A game can swap in its own meshes with
+  `registerProps({ hand: { sword: (m) => … } })` (`animprops.js`).
+- Writing more: `defineClip(id, meta, fn)` and `addCategory(id, title, gaze)` (`anims.js`) add clips that every list
+  and gallery picks up. `src/rpg/kit.js` has the helpers: `wield(A, side, p, dir)` holds a weapon with its line
+  pointed along `dir`, `wield2` puts both hands on a haft, then `shieldAt`, `bowAt` and `stance`.
+- `examples/viewer.html` groups clips by category (`viewer.html#sword_combo` opens one) and replays one-shots, with
+  spell colours and mirroring. `node tools/sheet.mjs out.png "cat=melee&n=8"` renders a contact sheet with headless
+  Chrome.
+
+### Speech
+
+`Talker` and the mouth tracks in `lipsync.js` take a recording (`LipSync`, `AlignedLipSync`), text (`TextLipSync`), a
+browser voice (`sayUtterance`) or a microphone (`LiveLipSync`, `dispose()` when done), and now also a TTS service's
+timings: `MouthTrack.fromCues([{ t, viseme }])` (the package's, Oculus or Azure viseme ids) and
+`MouthTrack.fromAlignment(alignment)` (ElevenLabs-style character timings). Tracks save and load with `toJSON()` /
+`MouthTrack.fromJSON(j, audio)` so they can be baked offline or sent over the network. `new Talker(face, head, {
+clock, rng })` takes a clock (ms) and a random source for repeatable replays; `sayText(text, { start })` starts part way.
+
 `examples/viewer.html` is a small working example. Serve the game and open `/lib/characters/examples/viewer.html`.
 `examples/strip.html` lays one cycle of a gait or a clip out frame by frame against a ground grid, for checking that
 feet stay planted (`strip.html?mode=walk&v=1.4`, `strip.html?clip=sneak`).
@@ -68,8 +154,11 @@ The look fields (`build`, `style`, `beard`, `garment`, `legs`, `hat`, …) and t
   `hats.js`, `portrait.js` (small canvas portraits).
 - **Faces and speech:** `face.js`, `expressions.js` (`EXPR`, timelines), `visemes.js`, `lipsync.js` (`Talker`,
   `LipSync`), `gaze.js`, `moods.js`.
-- **Animation:** `anims.js` (`Poser`, `Animator`, `CLIPS`), `animprops.js` (the things people hold, sit on and lean
-  on), `armpose.js` (how weapons are held and swung).
+- **Animation:** `anims.js` (`Poser`, `Animator`, `CLIPS`), `popfilter.js` (the shared pop safety net), `merge.js`
+  (`mergePerson`: one skinned mesh per figure), `mocap.js` (motion-captured takes, baked by
+  `tools/mocap/bake.py` from Mixamo FBX; `anims.js mocapPose` plays them), `animprops.js` (the things people hold, sit on and lean
+  on), `armpose.js` (how weapons are held and swung), `rpg.js` + `rpg/` (opt-in fantasy clips: `props.js`, `kit.js`,
+  `melee.js`, `ranged.js`, `magic.js`).
 - **Other folk:** `appendages.js` (articulated, animated tails and wings: `addAppendages`, `updateAppendages`, `flap`),
   `armour.js` (fantasy clothes and armour from a game's resolved gear, `L.gearV`); race head features live in `facemesh.js`
   (`folkFeatures`, `EAR_SHAPES`) and are asked for by a look's `feat`, `faceShape` and `headScale`. Race data stays in the
@@ -87,6 +176,7 @@ cd lib/characters
 git switch main                  # a submodule starts on a detached HEAD; get on the branch before you commit
 # …edit…
 node tools/selftest.mjs          # the package on its own: every clip on three bodies, every prop
+node tools/motioncheck.mjs       # how smoothly every clip moves: pops, kinks, loop seams, safety-net trips (or name some clips)
 git commit -am "Describe the change"
 git push
 cd ../..

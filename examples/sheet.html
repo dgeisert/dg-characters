@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>clip contact sheet</title>
+<style>html,body{margin:0;background:#e9dcc0;font:12px Georgia,serif;color:#3a2418}</style></head><body>
+<!-- A contact sheet: each clip a row of frames, for reading a whole move (and its props) at a glance, or for a
+     headless screenshot (tools/sheet.mjs):
+       sheet.html?clips=sword_slash,bow_shoot&n=8&yaw=0.6&rpg=1
+     clips  ids, comma-separated (or cat=melee for a whole category)    n  frames per clip (one-shots: first to last;
+     loops: round once)   yaw  the view's turn (rad, 0 = from the front; 1.57 from the figure's left)   look  a people.js
+     look (JSON)   fx=0  hide spell light   size  px per cell (180) -->
+<script type="module">
+import * as THREE from '../src/three.js';
+import { makePerson } from '../src/people.js';
+import { Animator, CLIPS, CLIP_IDS } from '../src/anims.js';
+import '../src/rpg.js';
+const Q = new URLSearchParams(location.search);
+const ids = Q.get('cat') ? CLIP_IDS.filter((id) => CLIPS[id].cat === Q.get('cat')) : (Q.get('clips') || 'idle').split(',');
+const n = +(Q.get('n') || 8), yaw = +(Q.get('yaw') || 0.6), cell = +(Q.get('size') || 180), look = Q.get('look') ? JSON.parse(Q.get('look')) : {};
+const pad = 120, W = n * cell + pad, H = ids.length * cell * 1.25;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.setScissorTest(true); document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight('#fff6e0', '#8a6a50', 1.8));
+const sun = new THREE.DirectionalLight('#ffffff', 2.0); sun.position.set(3, 6, 4); scene.add(sun);
+const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const ground = new THREE.Mesh(new THREE.CircleGeometry(1.6, 32), new THREE.MeshLambertMaterial({ color: '#cbb38a' })); ground.rotation.x = -Math.PI / 2; scene.add(ground);
+const g = makePerson(look, mat); scene.add(g);
+const anim = new Animator(g, mat, {});
+const cam = new THREE.PerspectiveCamera(30, 0.8, 0.1, 50);
+const labels = document.createElement('div'); labels.style.cssText = 'position:absolute;left:0;top:0'; document.body.appendChild(labels);
+ids.forEach((id, row) => {
+  const c = CLIPS[id]; if (!c) return;
+  anim.play(id, { fade: 0 });
+  const y0 = H - (row + 1) * cell * 1.25;
+  for (let i = 0; i < n; i++) {
+    const t = c.loop ? c.dur * i / n : c.dur * i / (n - 1);
+    anim.seek(t); if (Q.get('fx') === '0') for (const a of anim.P.active) if (a.kind === 'fx' && a.id !== 'bow') a.obj.visible = false;
+    g.updateMatrixWorld(true);
+    const ctr = new THREE.Vector3(0, 1.0, 0.25), d = +(Q.get('dist') || 5.6);
+    cam.position.set(ctr.x + Math.sin(yaw) * d, 1.25, ctr.z + Math.cos(yaw) * d); cam.lookAt(ctr);
+    renderer.setViewport(pad + i * cell, y0, cell, cell * 1.25); renderer.setScissor(pad + i * cell, y0, cell, cell * 1.25);
+    scene.background = new THREE.Color(i % 2 ? '#e9dcc0' : '#e2d3b4');
+    renderer.render(scene, cam);
+  }
+  const l = document.createElement('div'); l.style.cssText = `position:absolute;left:4px;top:${row * cell * 1.25 + 6}px;width:${pad - 8}px`;
+  l.textContent = `${id} (${c.dur}s${c.loop ? ' loop' : ''})`; labels.appendChild(l);
+});
+window.__ok = true;
+</script></body></html>

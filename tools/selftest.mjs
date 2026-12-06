@@ -6,6 +6,7 @@ const here = new URL('.', import.meta.url);
 const THREE = await import(new URL('../src/three.js', here));
 const { makePerson } = await import(new URL('../src/people.js', here));
 const { Animator, CLIPS, CLIP_IDS } = await import(new URL('../src/anims.js', here));
+await import(new URL('../src/rpg.js', here)); // (and the RPG clips: src/rpg/*.js)
 const { updateAppendages } = await import(new URL('../src/appendages.js', here));
 const { buildProp, propKind } = await import(new URL('../src/animprops.js', here));
 const LS = await import(new URL('../src/lipsync.js', here)); await import(new URL('../src/moods.js', here)); await import(new URL('../src/armpose.js', here));
@@ -54,7 +55,28 @@ for (const n of ['cat', 'owl', 'lizard']) { const p = makePerson(LOOKS[n], mat);
   t2.text = t.text; t2.textT = t.textT; const was = t.textT; for (let i = 0; i < 3; i++) { clock += 1000 / 60; t2.update(1 / 60); }
   if (!(t2.textT >= was && t2.textT < was + 0.2)) fail(`lipsync: a line handed over restarted (${was.toFixed(2)} → ${t2.textT.toFixed(2)})`);
   performance.now = realNow;
+  { // a line timed to its sound (AlignedLipSync): a made-up voice that says the line unevenly (0.3 s of silence, slow, then fast) — the words land where they're said
+    const { textToVisemes } = await import(new URL('../src/visemes.js', here));
+    const EX = { rest: 0, MBP: 0.05, FV: 0.25, AI: 1, E: 0.9, O: 1, U: 0.8, WQ: 0.6, etc: 0.35, L: 0.7, TH: 0.3, SH: 0.4 }, sr = 16000;
+    const mk = [], seq = textToVisemes(line, { marks: mk }), tot = seq.reduce((a, q) => a + q.d, 0), w = (t) => 0.3 + (t < tot / 2 ? t * 1.4 : tot * 0.7 + (t - tot / 2) * 0.7);
+    const x = new Float32Array(Math.ceil((w(tot) + 0.2) * sr)); let tt = 0, rnd = 1;
+    for (const q of seq) { for (let i = Math.round(w(tt) * sr); i < Math.round(w(tt + q.d) * sr); i++) { rnd = (rnd * 16807) % 2147483647; x[i] = (rnd / 1073741824 - 1) * (EX[q.v] * 0.3 + (EX[q.v] ? 0.004 : 0)); } tt += q.d; }
+    const al = new LS.AlignedLipSync({ audio: x, sr }, line);
+    for (const wd of ['bitten', 'Show', 'Now']) { const c = line.indexOf(wd), off = Math.abs(al.timeAt(c) - w(mk[c])); if (!(off < 0.06)) fail(`lipsync: aligned "${wd}" ${off.toFixed(3)} s off the voice`); }
+    if (Math.abs(al.duration - x.length / sr) > 1e-6 || al.at(0.1).vis !== 'rest') fail('lipsync: aligned track not on the clip');
+  }
   if (Math.abs(LS.heardTime({ currentTime: 2, outputLatency: 0.2, baseLatency: 0.01 }) - 1.79) > 1e-9) fail('lipsync: heardTime');
 }
 console.log(`${CLIP_IDS.length} clips × ${Object.keys(LOOKS).length} looks, ${props.size} props: ${bad ? bad + ' failures' : 'OK'}`);
+// and the focused suites beside it (tools/test-*.mjs: the animator, faces and speech, merged meshes, feet), each in a
+// process of its own so one's stubs (a faked clock, say) can't leak into another
+{
+  const { readdirSync } = await import('node:fs'), { spawnSync } = await import('node:child_process'), { fileURLToPath } = await import('node:url');
+  const dir = fileURLToPath(here);
+  for (const f of readdirSync(dir).filter((n) => /^test-.*\.mjs$/.test(n)).sort()) {
+    const r = spawnSync(process.execPath, [dir + f], { encoding: 'utf8' });
+    const last = (r.stdout || '').trim().split('\n').filter((l) => !l.includes('toNonIndexed')).pop() || '';
+    if (r.status !== 0) { bad++; console.log(`FAIL ${f}:\n${(r.stdout || '') + (r.stderr || '')}`); } else console.log(`${f}: ${last}`);
+  }
+}
 process.exit(bad ? 1 : 0);
