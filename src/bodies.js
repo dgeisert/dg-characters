@@ -73,7 +73,27 @@ const ys = (a, b, step = 0.03) => { const n = Math.max(1, Math.round(Math.abs(a 
 // a section: [y, half-width, depth in front, depth behind, squareness, z of its centre]
 export function interp(R, y) {
   if (y >= R[0][0]) return R[0]; if (y <= R[R.length - 1][0]) return R[R.length - 1];
+  if (R.smooth) return interpSmooth(R, y);
   for (let i = 1; i < R.length; i++) if (y >= R[i][0]) { const a = R[i - 1], b = R[i], t = smoothT((a[0] - y) / (a[0] - b[0])); return a.map((v, k) => lerp(v, b[k], t)); }
+}
+// ...and its sections from the chest down to the hips are eased into one another first (each a quarter of the way
+// towards its neighbours: widths, and for a man the depth in front and behind too), so a waist pushed out past the chest
+// by a race's proportions rounds into a barrel or a taper rather than standing out as a shelf
+function smoothRows(R, depth) {
+  const O = R.map((r) => r.slice()), K = depth ? [1, 2, 3] : [1];
+  for (let i = 1; i < R.length - 1; i++) if (O[i][0] <= 1.335 && O[i - 1][0] <= 1.38) for (const k of K) R[i][k] = 0.25 * O[i - 1][k] + 0.5 * O[i][k] + 0.25 * O[i + 1][k];
+  R.smooth = true;
+}
+// A figure asked to be smooth (S.smooth: the Hollow's stout line-up, whose sections go well past the sliders) is joined
+// up the torso by a monotone cubic through its sections rather than a smoothstep between each pair: no flat shelf at
+// every section, no terraces, and (monotone) no bulge that isn't in the sections themselves
+function interpSmooth(R, y) {
+  let i = 1; while (i < R.length - 1 && y < R[i][0]) i++;
+  const a = R[i - 1], b = R[i], h = a[0] - b[0], t = (a[0] - y) / h, t2 = t * t, t3 = t2 * t;
+  const h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+  const slope = (j, k) => (j < 0 || j >= R.length - 1 ? null : (R[j + 1][k] - R[j][k]) / (R[j][0] - R[j + 1][0]));
+  const tan = (j, k) => { const d0 = slope(j - 1, k), d1 = slope(j, k); if (d0 === null) return d1; if (d1 === null) return d0; return d0 * d1 <= 0 ? 0 : 2 * d0 * d1 / (d0 + d1); };
+  return a.map((v, k) => (k === 0 ? y : h00 * v + h10 * h * tan(i - 1, k) + h01 * b[k] + h11 * h * tan(i, k)));
 }
 // the surface point of a section at angle th (0 = front, towards +x); out pushes it off the surface
 export function ringPt(r, th, out = 0) { const s = Math.sin(th), c = Math.cos(th), p = r[4]; const x = r[1] * Math.sign(s) * Math.pow(Math.abs(s), 2 / p), z = (c > 0 ? r[2] : r[3]) * Math.sign(c) * Math.pow(Math.abs(c), 2 / p), l = Math.hypot(x, z) || 1, f = 1 + out / l; return [x * f, r[0], r[5] + z * f]; }
@@ -490,6 +510,7 @@ function womanTorso(k, C, o, S, D) {
     [1.0, 0.14 * hp * w, 0.085 * (1 + 0.4 * be), 0.088 * hp, 2.2, 0], [0.92, 0.165 * hp * w, 0.09, 0.1 * hp, 2.3, -0.005], // hips
     [0.85, 0.155 * hp * w, 0.085, 0.09, 2.4, -0.005],
   ];
+  if (S.smooth) smoothRows(R, false);
   const nl = o.neckline || 'off', skirt = o.skirt || 'circle';
   // on the game's rig, under a skirt, the body stops at the hips: the crotch below is never seen (the skirt, its own
   // mesh, covers it standing and lies over the lap seated), and nor are the thighs (rigparts.js sculptLimb)
@@ -617,6 +638,7 @@ function manTorso(k, C, o, S, D) {
     [1.0, 0.168 * w * j * (1 + 0.18 * be) * lerp(1, wa, 0.6), 0.106 * (1 + 0.7 * be) + jd, 0.092 + jd, 2.6, 0], [0.88, 0.176 * w * j * (1 + 0.12 * be) * lerp(1, hp, 0.6), 0.1 * (1 + 0.35 * be) + jd, 0.096 * hp + jd, 2.7, 0], // the shirt hangs straight to the hips
     ...(jacketed ? [[0.8, 0.184 * w * j * (1 + 0.1 * be) * lerp(1, hp, 0.6), 0.1 * (1 + 0.25 * be) + jd, 0.1 * hp + jd, 2.7, 0]] : []),                                                              // a jacket's skirt
   ];
+  if (S.smooth) smoothRows(R, true);
   const hemY = R[R.length - 1][0], F = (x, y, lift) => onFront(R, x, y, lift), trousers = C.trousers, hr = R[R.length - 1];
   const hemLine = (col) => k.lathe([[hr[1] * 1.004, hemY - 0.004], [hr[1] * 1.012, hemY + 0.01]], col, 0, 0, (hr[2] - hr[3]) / 2, { f: 2.5, sz: (hr[2] + hr[3]) / 2 / hr[1] });
   // the trousers' seat and fly under whatever is worn over them

@@ -47,7 +47,7 @@ const offAt = (B, y) => (!B || y > B.from || y < B.to ? 0 : B.out + (B.flare || 
 function painter(V, B, lod) {
   const base = B.col, c2 = B.col2 || tint(base, 0.8), dark = tint(base, 0.72), lite = tint(base, 1.12), trim = V.trim, glow = V.glow || V.accent;
   const pat = lod && ['mail', 'quilt', 'scale', 'brocade'].includes(B.pattern) ? (B.pattern === 'mail' || B.pattern === 'scale' ? 'rows' : 'plain') : B.pattern;
-  const ov = V.overlays || [], metalish = ['plate', 'mail', 'scale'].includes(B.pattern) && B.col === V.metal;
+  const panel = V.pieces && V.pieces.has && V.pieces.has('frontPanel'), ov = V.overlays || [], metalish = ['plate', 'mail', 'scale'].includes(B.pattern) && B.col === V.metal;
   return (x, y, z) => {
     const h = Math.atan2(x, z) * 0.15, r = hash(x, y, z); let c = base;
     switch (pat) {
@@ -59,7 +59,7 @@ function painter(V, B, lod) {
       case 'panels': c = Math.abs(Math.abs(h) - 0.09) < 0.006 || Math.abs(Math.abs(h) - 0.24) < 0.006 || Math.abs(y - 1.16) < 0.006 ? dark : base; break;
       case 'panes': c = y < 1.37 && y > 0.94 && Math.floor((h + 1) / 0.03) % 2 ? c2 : base; break;
       case 'brocade': c = Math.abs(frac((h + y) / 0.06) - 0.5) + Math.abs(frac((h - y) / 0.06) - 0.5) < 0.22 ? c2 : base; break;
-      case 'robe': c = trim && ((Math.abs(x) < 0.022 && z > 0 && y < 1.3) || y < B.to + 0.06) ? trim : base; break;
+      case 'robe': c = trim && ((Math.abs(x) < 0.022 && z > 0 && y < 1.3 && !panel) || y < B.to + 0.06) ? trim : base; break; // (an open front's line: the panel's own trim draws it where there is one)
       case 'rivets': c = base; break;
       // other folk's own hides (the Hollow's peoples): a lizard's — pale plated belly down the front, darker scales
       // round the back — and fur or feathers, flecked
@@ -84,6 +84,39 @@ function painter(V, B, lod) {
     if (V.worn && r < 0.06) c = mix(c, '#5a5048', 0.5);
     return c;
   };
+}
+
+// ---------------------------------------------------------------------------------------------------- spines
+// A lizard-folk woman's spines, down her back and along her arms: 'ridge' one row of tall spines down the middle,
+// tallest between the shoulder blades, and a row down the back of each forearm; 'twin' two staggered rows either side
+// of the spine, leaning apart, and two along each forearm; 'mantle' a cluster over the shoulder blades thinning down
+// the back, and a few over each shoulder; 'studs' rows of short blunt studs in chevrons down the back and along the arms
+export const SPINE_KINDS = ['ridge', 'twin', 'mantle', 'studs'];
+const spineTip = (c) => mix(c, '#fff4d8', 0.35);
+// a spike from root a, h long, leaning out along (dx, dy, dz) — sunk a little at the root
+const SPINE_K = 4, SPINE_R = 2.6; // (the figures are small and stout: spines a size up, so they read at a distance)
+function spineAt(k, a, d, h, r, col, lod) { h *= SPINE_K; r *= SPINE_R; const l = Math.hypot(d[0], d[1], d[2]) || 1, u = d.map((v) => v / l); k.limb([a[0] - u[0] * 0.004, a[1] - u[1] * 0.004, a[2] - u[2] * 0.004], [a[0] + u[0] * h, a[1] + u[1] * h, a[2] + u[2] * h], r, 0.0012, col, lod ? 0.5 : 0.9); }
+function spinesBack(k, Bk, S, lod) {
+  const col = S.col || '#c89a3a', tip = spineTip(col), kind = SPINE_KINDS.includes(S.kind) ? S.kind : 'ridge', N = (n) => (lod ? Math.ceil(n * 0.6) : n);
+  if (kind === 'ridge') { const n = N(9); for (let i = 0; i < n; i++) { const t = i / (n - 1), y = lerp(1.41, 0.98, t), h = 0.016 + 0.026 * Math.sin(Math.min(1, t * 1.6 + 0.15) * Math.PI) * (1 - 0.4 * t);
+    spineAt(k, Bk(0, y, -0.003), [0, 0.8, -1], h, 0.0095, i % 2 ? tip : col, lod); } }
+  else if (kind === 'twin') { const n = N(7); for (const sd of [-1, 1]) for (let i = 0; i < n; i++) { const t = (i + (sd > 0 ? 0.5 : 0)) / n, y = lerp(1.39, 1.0, t), h = 0.014 + 0.014 * Math.sin(Math.min(1, t * 1.4 + 0.2) * Math.PI);
+    spineAt(k, Bk(sd * 0.045, y, -0.003), [sd * 0.5, 0.75, -1], h, 0.0075, i % 2 ? tip : col, lod); } }
+  else if (kind === 'mantle') { const rows = lod ? 3 : 5; for (let j = 0; j < rows; j++) { const m = rows - j + (lod ? 1 : 0), y = 1.385 - j * 0.05, wd = 0.115 * (1 - j / (rows + 1)), h = 0.03 - j * 0.0045;
+    for (let i = 0; i < m; i++) { const x = m > 1 ? lerp(-wd, wd, i / (m - 1)) : 0; spineAt(k, Bk(x, y - Math.abs(x) * 0.25, -0.003), [x * 3, 0.6, -1], h * (1 - 0.3 * Math.abs(x) / 0.12), 0.0085, (i + j) % 2 ? tip : col, lod); } } }
+  else { const rows = lod ? 4 : 7; for (let j = 0; j < rows; j++) { const y = 1.38 - j * 0.062; for (const x of j % 2 ? [-0.032, 0.032] : [-0.058, 0, 0.058]) { const p = Bk(x, y + Math.abs(x) * 0.5, -0.004);
+    spineAt(k, p, [x * 2, 0.6, -1], 0.0095 - j * 0.0006, 0.0085 - j * 0.0004, j % 2 ? tip : col, lod); } } }
+}
+// along the arm: in the limb's own space (y down the bone from the joint, −z the back of the arm); up: the upper arm
+function spinesArm(k, S, up, len, rA, rB, lod) {
+  const col = S.col || '#c89a3a', tip = spineTip(col), kind = SPINE_KINDS.includes(S.kind) ? S.kind : 'ridge', R = (t) => lerp(rA, rB, t);
+  const along = (n, t0, t1, f) => { for (let i = 0; i < n; i++) { const t = n > 1 ? lerp(t0, t1, i / (n - 1)) : (t0 + t1) / 2; f(t, -len * t, R(t), i); } };
+  const ring = (y, r, a) => [Math.sin(a) * r, y, -Math.cos(a) * r]; // a point on the arm's surface, a radians round from the back
+  if (kind === 'ridge') { if (!up) along(lod ? 3 : 5, 0.18, 0.78, (t, y, r, i) => spineAt(k, ring(y, r * 0.96, 0), [0, 0.55, -1], 0.022 - 0.01 * t, 0.007, i % 2 ? tip : col, lod)); }
+  else if (kind === 'twin') { if (!up) for (const a of [-0.55, 0.55]) along(lod ? 2 : 4, 0.2 + (a > 0 ? 0.08 : 0), 0.74 + (a > 0 ? 0.08 : 0), (t, y, r, i) => spineAt(k, ring(y, r * 0.96, a), [Math.sin(a) * 0.6, 0.5, -1], 0.016 - 0.006 * t, 0.006, i % 2 ? tip : col, lod)); }
+  else if (kind === 'mantle') { if (up) along(lod ? 2 : 4, 0.06, 0.4, (t, y, r, i) => spineAt(k, ring(y, r * 0.96, 0.9 - i * 0.35), [Math.sin(0.9 - i * 0.35) * 0.8, 0.7, -1], 0.024 - 0.022 * t, 0.0075, i % 2 ? tip : col, lod));
+    else along(lod ? 1 : 2, 0.25, 0.45, (t, y, r, i) => spineAt(k, ring(y, r * 0.96, 0), [0, 0.5, -1], 0.012, 0.006, col, lod)); }
+  else for (const a of [-0.35, 0.35]) along(lod ? 2 : up ? 3 : 4, 0.18 + (a > 0 ? 0.07 : 0), 0.8, (t, y, r, i) => { spineAt(k, ring(y, r * 0.95, a), [Math.sin(a) * 0.8, 0.5, -1], 0.0068, 0.0062, i % 2 ? tip : col, lod); });
 }
 
 // ---------------------------------------------------------------------------------------------------- the torso
@@ -165,10 +198,12 @@ export function armourTorso(k, D, V, fem) {
   // a short cape over the shoulders — a cowl, a scholar's capelet — hemmed in the trim, clasped at the throat
   if (P.has('capelet')) {
     const cc = V.cape || cloth2, hem = V.capeTrim || trim, m = lod ? 4 : 9, y1 = V.capeTo || 1.2, secs = [];
-    for (let i = 0; i <= m; i++) { const t = i / m, y = lerp(1.47, y1, t), r = interp(R, Math.min(y, R[0][0])), w = lerp(0.07, sx + 0.085, Math.pow(t, 0.5)); secs.push([y, w, Math.max(r[2], 0.05) + 0.016 + 0.035 * t, Math.max(r[3], 0.05) + 0.016 + 0.04 * t, 2.3, r[5]]); }
+    for (let i = 0; i <= m; i++) { const t = i / m, y = lerp(1.47, y1, t), r = interp(R, Math.min(y, R[0][0])), w = Math.max(lerp(0.07, sx + 0.085, Math.pow(t, 0.5)), r[1] + off(y) + 0.014); secs.push([y, w, Math.max(r[2], 0.05) + off(y) + 0.016 + 0.035 * t, Math.max(r[3], 0.05) + off(y) + 0.016 + 0.04 * t, 2.3, r[5]]); } // (never inside the shell under it, however wide the figure)
     tube(k, secs, n, (x, y) => (y < y1 + 0.022 ? hem : cc));
     const p = [0, 1.4, secs[2][5] + secs[2][2] + 0.012 + 0.03 * 0.3]; k.sphere(0.02, V.clasp || trim, p[0], p[1], p[2], 1, 1, 0.5, lod ? 0.6 : 0.9, 0, 0, Math.PI / 4);
   }
+  // a lizard-folk woman's spines down her back (V.spines: { kind: SPINE_KINDS, col }), in place of a crest on the head
+  if (P.has('dorsal') && V.spines) spinesBack(k, Bk, V.spines, lod);
   // straps crossed on the chest, a ring where they meet (an orc's harness)
   if (P.has('harness')) {
     const hc = tint(leather, 0.62);
@@ -275,6 +310,7 @@ export function armourTorso(k, D, V, fem) {
 export function armourLimb(k, o, m) {
   const A = o.armour, lod = !!o.lod, { up, J, L2, P } = m, [r0, r1, r2] = o.r, met = A.metal || '#a8acb0', c = (v) => (typeof v === 'string' ? v : met), f = lod ? 0.7 : 1.1;
   const spike = (y, r, s = 1) => { if (A.spikes) k.limb([s * 0.0, y, -r], [0, y + 0.015, -r - 0.035], 0.008, 0.001, tint(met, 0.8), 0.5); };
+  if (o.kind === 'arm' && A.spines && typeof A.spines === 'object') spinesArm(k, A.spines, up, up ? J : L2, up ? r0 : r1, up ? r1 : r2, lod); // a lizard-folk woman's
   if (o.kind === 'arm') {
     if (up) {
       if (A.rere) sweep(k, [[P(-J * 0.15), r0 * 1.36, r0 * 1.34], [P(-J * 0.55), r0 * 1.26, r0 * 1.26], [P(-J * 0.9), r1 * 1.42, r1 * 1.4]], c(A.rere), { f, cap0: 'round', cap1: 'none' });

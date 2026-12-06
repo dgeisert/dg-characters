@@ -81,6 +81,7 @@ export function outfitOf(L, B) {
   S.height *= TOON.body;
   // other folk (a race's `bodyX`): past the sliders' ranges — a dwarf's barrel, an orc's shoulders (belly: added on)
   if (L.bodyX) for (const k in L.bodyX) if (S[k] !== undefined) S[k] = k === 'belly' ? S[k] + L.bodyX[k] : S[k] * L.bodyX[k];
+  if (L.smoothBody) S.smooth = true; // (bodies.js interpSmooth: the sections joined by a curve, not a step between each)
   if (fem) {
     const legs = L.legs || 'skirt', skirted = SKIRTED.has(legs), one = legs === 'dress' || bottom === top;
     const neckline = L.neck || (coat || L.sleeves === 'long' ? 'modest' : !skirted ? 'blouse' : legs === 'swing' && !L.sleeves ? 'off' : 'modest');

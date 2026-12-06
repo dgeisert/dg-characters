@@ -236,7 +236,7 @@ function* resolve0(S) {
     d = smin(d, j, 0.016);
     d = smin(d, smin(ell(x, y, z, 0.033, 0.064, 0.047, 0.016 * (1 + 0.4 * cf), 0.027, 0.026 * (1 + 0.25 * cf)), ell(-x, y, z, 0.033, 0.064, 0.047, 0.016 * (1 + 0.4 * cf), 0.027, 0.026 * (1 + 0.25 * cf)), 0.02), 0.024); // cheeks
     d = smin(d, ell(ax, y, z, 0.047 * W + cb * 0.005, 0.084, 0.046 + cb * 0.004, 0.02, 0.013, 0.024), 0.022);       // cheekbones
-    d = smin(d, rod(x, y, z, 0, -0.09, -0.028, 0, 0.045, -0.017, 0.037, 0.037), 0.006);                                       // the neck
+    d = smin(d, rod(x, y, z, 0, 0, -0.024, 0, 0.045, -0.017, 0.037, 0.037), 0.006);                                          // the neck: only a stub below the head's origin (the body's own neck carries on down from there), so a scaled-up head's neck can't poke out through the chest or the back
     // brow ridge and the root of the nose
     d = smin(d, smin(rod(x, y, z, 0.011, 0.1262, 0.0792, 0.05 * W, 0.1258, 0.0635, 0.0105 + br * 0.0035, 0.0095 + br * 0.0025), rod(-x, y, z, 0.011, 0.1262, 0.0792, 0.05 * W, 0.1258, 0.0635, 0.0105 + br * 0.0035, 0.0095 + br * 0.0025), 0.012), 0.013);
     // the nose
@@ -725,12 +725,13 @@ export function* buildFaceSteps(params, mat, opt = {}) {
 //   ears      'round' | 'small' | 'big' | 'pointed' | 'notched' | 'long' | 'leaf' | 'none'   (the side ears' shape)
 //   earTint   a colour the ear shades towards at its tip
 //   topEars   'cat' | 'wolf'      ears up on the head instead of at the sides (innerCol: inside them)
-//   tufts     true                an owl's feather tufts up off the brow (tuftCol)
+//   tufts     true | 'mid' | 'big'   an owl's feather tufts up off the brow (tuftCol)
 //   tusks     'small' | 'big'     lower tusks up past the lip, riding the jaw (tuskCol)
 //   whiskers  true                (whiskerCol)          noseTip  '#rrggbb' a pad of colour on the end of the nose
 //   pupil     'slit' | 'big'      cat's / lizard's eyes, an owl's wide dark ones
 //   muzzle    true                a lighter patch round the mouth and chin (muzzleCol)
 //   disc      true                an owl's facial disc: pale round each eye, a dark rim outside it (discCol, rimCol)
+//   fewFeathers true             (with disc3d) a lighter ruff of feathers round the face: fewer, smaller, softer
 //   beak      'owl'               a hooked beak over the nose and mouth, its lower half on the jaw (beakCol)
 //   snout     'lizard'            a rounded snout split along the mouth line, its lower half riding the jaw (snoutCol, jawCol, markCol, teeth: true)
 //   crest     CREST_KINDS         spikes on the head: 'spines' a row from the brow down the back, 'sail' a few tall swept-back
@@ -835,7 +836,7 @@ function folkFeatures(g, jawG, at, R, St, Cc, O) {
     const inner = vc(ig, St.innerCol || '#5a4a44'); inner.position.set(0, h * 0.04, r * 0.2); inner.name = 'folk'; ear.add(inner);
   }
   if (St.tufts) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) { // an owl's horns: three feathers each side, splayed up and out
-    const ts = St.tufts === 'big' ? 2 : 1, fg = blob(0.006 * ts, (0.026 - k * 0.004) * ts, 0.003 * ts, 8, 6); fg.translate(0, (0.022 - k * 0.003) * ts, 0);
+    const ts = St.tufts === 'big' ? 2 : St.tufts === 'mid' ? 1.45 : 1, fg = blob(0.006 * ts, (0.026 - k * 0.004) * ts, 0.003 * ts, 8, 6); fg.translate(0, (0.022 - k * 0.003) * ts, 0);
     put(fg, k === 1 ? (St.tuftCol || Cc.skin) : mixHex(St.tuftCol || Cc.skin, '#2a1a10', 0.3), at(s * (0.55 + k * 0.1), R.eyeEl + 0.62 - k * 0.04, 0.006), V(s * (0.55 + k * 0.18), 1, -0.15));
   }
   if (St.whiskers && !O.coarse) for (const s of [-1, 1]) for (let k = 0; k < 3; k++) {
@@ -978,6 +979,13 @@ function folkFeatures(g, jawG, at, R, St, Cc, O) {
       for (const s of [-1, 1]) { const p = at(s * 0.56, R.mouthEl + 0.11, -0.0004), n = at(s * 0.56, R.mouthEl + 0.11, 0.01).sub(p).normalize(); put(blob(0.0095, 0.0011, 0.0065, 12, 6), mixHex(col, '#ffa0a8', 0.72), p, n); }
     }
     for (const s of [-1, 1]) { const b = put(blob(0.012, 0.009, 0.014, 8, 6), col, base.clone().add(V(s * 0.05, 0.052, -0.012))); b.name = 'folk'; } // brow ridges over the eyes
+    if (St.browSpikes) { // brows of spikes, in the crest's colour (the lizard-folk's "hair"): a line of short spikes along the front of each ridge, from the
+      // inner corner out, following its arch like an eyebrow and pointing forward (a little up, and fanning out towards the outer end)
+      const bc = St.crestCol || mixHex(col, '#c8a040', 0.4), n = lo ? 3 : 6;
+      for (const s of [-1, 1]) for (let k = 0; k < n; k++) { const t = k / (n - 1), arch = Math.sin(Math.pow(t, 0.8) * Math.PI) * 0.005;
+        const p = base.clone().add(V(s * (0.024 + 0.0352 * t), 0.054 + arch - 0.003 * t, 0.001 + 0.006 * (1 - t) * (1 - t) - 0.008 * t * t)); // (the inner ones brought forward, clear of the face between the eyes)
+        put(cone(0.0034, 0.0105 + 0.004 * Math.sin(t * Math.PI), lo ? 4 : 6), bc, p, V(s * (0.1 + 0.5 * t), 0.45, 1)).name = 'crest'; }
+    }
     if (St.teeth && !lo) { const nt = croc ? 6 : 4; for (const s of [-1, 1]) for (let k = 0; k < nt; k++) { const z = 0.016 + k * (L - 0.026) / nt, w = wU * lerpT(z, L, 1, W1) * Math.sqrt(Math.max(0, 1 - sq((z - L / 2) / (L / 2))));
       put(cone(croc ? 0.0034 : 0.0028, croc ? 0.01 : 0.008, 4), '#f4ecd8', V(s * (w - 0.004), my + 0.003 + smile(w, z, L, w), z0 + z), V(0, -1, 0)); } }
     if (croc) { // a crocodile's: the nostrils on a boss at the end of the snout, a heavier brow
@@ -1012,8 +1020,23 @@ function folkFeatures(g, jawG, at, R, St, Cc, O) {
     else if (kind === 'crown') // a ring of short spikes round the top of the head, long and short in turn
       row(N(9), 0, 0, (t, el, i) => spike((t - 0.5) * 3.1, R.eyeEl + 1.0 + 0.3 * Math.abs(t - 0.5), 0.009, i % 2 ? 0.016 : 0.027, V(0, 0.35, -0.1), 0.6, i % 2 ? col : tipC));
   }
-  if (St.tusks) { const huge = St.tusks === 'huge', big = St.tusks === 'big', h = huge ? 0.04 : big ? 0.026 : 0.015, r = huge ? 0.0085 : big ? 0.0058 : 0.0036;
-    for (const s of [-1, 1]) put(cone(r, h, lo ? 5 : 10), St.tuskCol || '#efe6cc', at(s * R.mW * (huge ? 0.78 : 0.62), R.mouthEl - (huge ? 0.07 : 0.05), huge ? 0.003 : 0.0012, -1).sub(jawG.position), V(s * (huge ? 0.3 : 0.18), 1, huge ? 0.2 : 0.12), jawG, 'tusk');
+  if (St.tusks) { // lower tusks: rooted behind the lower lip, in from the corners, rising up past the upper lip with a slight
+    // outward curve. Each is sunk along the lip's own normal so the lip hides its base, and leans forward enough to clear
+    // the upper lip in profile; on the jaw, so they ride it when the mouth opens.
+    const huge = St.tusks === 'huge', big = St.tusks === 'big';
+    const h = huge ? 0.038 : big ? 0.027 : 0.016, r = huge ? 0.0092 : big ? 0.0068 : 0.004;
+    const az = R.mW * (huge ? 0.74 : big ? 0.68 : 0.6), el = R.mouthEl - (huge ? 0.05 : big ? 0.04 : 0.03);
+    const tusk = (s) => { // a tapered horn, bent out and back along its length, its tip blunted
+      const n = lo ? 5 : 10, g0 = new THREE.CylinderGeometry(r * 0.22, r, h, n, lo ? 2 : 5); g0.translate(0, h / 2, 0);
+      const P = g0.attributes.position;
+      for (let i = 0; i < P.count; i++) { const t = P.getY(i) / h, b = t * t; P.setX(i, P.getX(i) + s * b * h * 0.16); P.setZ(i, P.getZ(i) - b * h * 0.14); }
+      g0.computeVertexNormals(); return g0;
+    };
+    for (const s of [-1, 1]) {
+      const lip = at(s * az, el, 0, -1), nrm = at(s * az, el, 0.002, -1).sub(lip).normalize();
+      const base = lip.addScaledVector(nrm, -r * 0.8);
+      put(tusk(s), St.tuskCol || '#efe6cc', base.sub(jawG.position), V(s * (huge ? 0.2 : 0.12), 1, huge ? 0.45 : 0.4), jawG, 'tusk');
+    }
   }
   if (St.muzzle3d) { // a cat's muzzle, in the round: two whisker pads and a chin (on the jaw), the bridge furred over, a nose pad
     const mc = St.muzzleCol || '#f6efe2', mid = (R.eyeEl + R.mouthEl) / 2, sph = () => blob(1, 1, 1, 12, 9), fg = !!St.figurine;
@@ -1027,11 +1050,12 @@ function folkFeatures(g, jawG, at, R, St, Cc, O) {
     for (const s of [-1, 1]) for (let k = 0; k < 3; k++) { const f = put(blob(0.019, 0.03 - k * 0.004, 0.018, 12, 9), k === 2 ? mixHex(Cc.skin, mc, 0.4) : Cc.skin, at(s * (1.0 + k * 0.07), R.mouthEl + 0.22 - k * 0.15, -0.013), V(s * 1, -0.45 - k * 0.3, 0.1)); f.name = 'folk'; } // the cheeks' fluff: a soft ruff, so the face is widest across the cheeks
   }
   if (St.disc3d) { // an owl's facial disc, raised: a ruff of small feathers round the face, pale brows sweeping up from the beak to the tufts
-    const rim = St.rimCol || '#5a3a24', pale = St.discCol || '#f2ead8', n = lo ? 12 : 26, ce = R.eyeEl - 0.12;
+    // (St.fewFeathers: a lighter ruff — half as many, smaller, and nearer the colour of the face — for a softer face)
+    const few = !!St.fewFeathers, rim = St.rimCol || '#5a3a24', pale = St.discCol || '#f2ead8', n = few ? (lo ? 8 : 14) : lo ? 12 : 26, ce = R.eyeEl - 0.12, fs = few ? 0.72 : 1;
     for (let i = 0; i < n; i++) { const th = (i + 0.5) / n * Math.PI * 2, sn = Math.sin(th), cs = Math.cos(th); if (cs > 0.75) continue; // (open at the brow: the tufts are there)
       const az = sn * 1.02, el = ce + cs * 0.66 + 0.1 * Math.abs(sn), p = at(az, el, 0.001), out = p.clone().sub(C0).normalize();
       const onJaw = sm(R.mouthEl, R.mouthEl - 0.28, el) * (1 - sm(0.8, 1.6, Math.abs(az))) > 0.5; // (those round the chin go down with it as they talk, as the skin under them does)
-      put(blob(0.012, 0.017, 0.0055, 8, 6), i % 2 ? rim : mixHex(rim, Cc.skin, 0.45), onJaw ? at(az, el, 0.001, -1).sub(jawG.position) : p, out.multiplyScalar(0.35).add(V(sn, cs, 0)), onJaw ? jawG : g); }
+      put(blob(0.012 * fs, 0.017 * fs, 0.0055 * fs, 8, 6), few ? mixHex(rim, Cc.skin, i % 2 ? 0.45 : 0.7) : i % 2 ? rim : mixHex(rim, Cc.skin, 0.45), onJaw ? at(az, el, 0.001, -1).sub(jawG.position) : p, out.multiplyScalar(0.35).add(V(sn, cs, 0)), onJaw ? jawG : g); }
     // (St.figurine: the pale brows lie in a soft arc over each eye — a wise old owl, not a cross one)
     for (const s of [-1, 1]) { const fg = !!St.figurine, a = at(s * (fg ? 0.1 : 0.07), R.eyeEl + (fg ? 0.3 : 0.13), 0.003), b = at(s * (fg ? 0.62 : 0.6), R.eyeEl + (fg ? 0.4 : 0.56), 0.004), d = b.clone().sub(a), len = d.length();
       put(blob(0.0085, len * 0.56, 0.0045, 8, 6), pale, a.clone().addScaledVector(d, 0.5), d); }
