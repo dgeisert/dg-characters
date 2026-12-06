@@ -98,7 +98,6 @@ Nothing a game already calls has changed, except `Animator.capture()` (internal)
   into their stop. `footLevel`: the ankle fades out as its turn nears half round, instead of wrapping in a frame
   (drop_kick).
 - `mocap.js`: the torso turn is interpolated as quaternions, so a tumbling take can't twist; the channels are unchanged.
-- `tools/mocap/bake.py`: all six FBX rotation orders, with pre- and post-rotations; `--selftest` checks them.
 
 **Crowds** (`merge.js`, new)
 - `mergePerson(person, opts)`: folds a figure's rigid parts into one skinned mesh per material, using the rig itself as
@@ -123,17 +122,17 @@ Nothing a game already calls has changed, except `Animator.capture()` (internal)
 
 ## Unreleased — moving like motion capture
 
-Nothing a game already calls has changed. The clips move the way the motion-captured takes in Mixamo's library do:
+Nothing a game already calls has changed. The clips move the way motion-captured takes do:
 no jolts where a move starts and stops, no corners in a hand's path, no joint that flips between one frame and the
 next. `tools/motioncheck.mjs` measures it (pops, kinks in m/s, loop seams): against the clips before this, the worst kink of the
 median clip is down from 0.39 to 0.14 m/s, and the 2-rad ankle snaps, 10–16 cm elbow flips and hand jumps are gone.
 
-- **Motion-captured clips** (`mocap.js`, new; `anims.js` `mocapPose`): six Mixamo takes retargeted onto the rig as its
+- **Motion-captured clips** (`mocap.js`, new; `anims.js` `mocapPose`): six motion-captured takes retargeted onto the rig as its
   own targets — torso, hip line, hands from the shoulders, elbow and knee ways, feet and their pitch, the hands'
   turn — so the IK plays them on any figure (broader cartoon shoulders keep the take's reach; the bigger head and
   deeper trunk are kept out of the floor). `jump`, `block` and `dodge_roll` are now the captured takes (longer: 2.07,
   1.7 and 1.2 s; the roll's `move` is 4.9 m/s, from a sprint); new clips `excited` (social), `drop_kick` and
-  `knee_combo` (brawl). `tools/mocap/bake.py <folder>` bakes more Mixamo FBX takes into `mocap.js` (numpy; no FBX SDK).
+  `knee_combo` (brawl).
 - **Eases are minimum-jerk** (`sm`: 6t⁵ − 15t⁴ + 10t³, was smoothstep): speed and acceleration start and end at nothing.
   New `pos(x)` / `mag(x)`: max(0, x) and |x| rounded off at 0 — the clips' 41 half-wave sines and 13 bounces, and the
   walk's hip dip, run landing, arm drive and elbow lift (`people.js`), no longer have a corner twice a cycle.

@@ -147,6 +147,9 @@ the package and three.js inside it:
 they are when the game is served (`/lib/characters/pages-src/creator.html`). After changing `src/` or a page, run
 `npm install --no-save esbuild` once and then `node tools/build-pages.mjs`.
 
+Each built page has three.js inside it, so the build writes three.js's MIT notice into the top of every page and
+keeps a copy at `pages/THREE-LICENSE` (taken from the game's `vendor/THREE-LICENSE`). Keep both when publishing the pages.
+
 `pages-src/shared/races.js` is sample data, eight peoples as looks (humans and seven fantasy folk, from The Night is
 Dark, without that game's lore, stats, weapons or gear tables), with `raceLook(id, seed, { fem, custom })`.
 
@@ -181,8 +184,8 @@ The look fields (`build`, `style`, `beard`, `garment`, `legs`, `hat`, …) and t
 - **Faces and speech:** `face.js`, `expressions.js` (`EXPR`, timelines), `visemes.js`, `lipsync.js` (`Talker`,
   `LipSync`), `gaze.js`, `moods.js`.
 - **Animation:** `anims.js` (`Poser`, `Animator`, `CLIPS`), `popfilter.js` (the shared pop safety net), `merge.js`
-  (`mergePerson`: one skinned mesh per figure), `mocap.js` (motion-captured takes, baked by
-  `tools/mocap/bake.py` from Mixamo FBX; `anims.js mocapPose` plays them), `animprops.js` (the things people hold, sit on and lean
+  (`mergePerson`: one skinned mesh per figure), `mocap.js` (motion-captured takes, baked into the rig's own targets;
+  `anims.js mocapPose` plays them), `animprops.js` (the things people hold, sit on and lean
   on), `armpose.js` (how weapons are held and swung), `rpg.js` + `rpg/` (opt-in fantasy clips: `props.js`, `kit.js`,
   `melee.js`, `ranged.js`, `magic.js`).
 - **Other folk:** `appendages.js` (articulated, animated tails and wings: `addAppendages`, `updateAppendages`, `flap`),

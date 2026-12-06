@@ -42,6 +42,7 @@ That's it. From there, ask for what you want in plain words ("make her wave", "g
 | | |
 |---|---|
 | `Agent.md` | Everything technical: setup, the API, what a game plugs in, and how to change the package. Written for your coding tool. |
+| `LICENSE` | MIT: use it in anything, commercial or not, and keep the copyright notice. |
 | `CHANGELOG.md` | What changed in each version, and anything that breaks older code. |
 | `index.html`, `pages/` | The demo pages. They open with a double-click, no server needed. |
 | `src/` | The package itself. |

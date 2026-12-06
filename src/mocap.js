@@ -1,5 +1,5 @@
-// Motion-captured takes, retargeted onto the people rig (anims.js mocapPose plays them). Written by tools/mocap/bake.py
-// from Mixamo FBX takes (the takes' own skeleton, scaled leg for leg and arm for arm to the rig's), as the rig's own
+// Motion-captured takes, retargeted onto the people rig (anims.js mocapPose plays them). Baked
+// from motion-captured FBX takes (the takes' own skeleton, scaled leg for leg and arm for arm to the rig's), as the rig's own
 // targets, so the rig's IK plays them back on any figure the package builds:
 //   T torso (hip pivot) position, person frame, the take's straight-line travel taken out (its z speed is `move`)
 //   E torso turn (Euler XYZ, unwound), V the hip line (left hip from the right, unit)
