@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Characters — character creator</title>
+<link rel="stylesheet" href="shared/pages.css">
+<style>
+  #ui { right: 10px; top: 10px; bottom: 44px; width: 360px; display: flex; flex-direction: column; padding: 10px 12px 8px; }
+  #who { font: italic 15px/1.5 Georgia, serif; color: #fff; margin: 1px 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tabs { display: flex; gap: 3px; margin-top: 8px; }
+  .tabs button { flex: 1; margin: 0; padding: 7px 2px; border-radius: 6px 6px 0 0; border-bottom: 0; background: rgba(20, 16, 24, .6); font-size: 12.5px; color: var(--ink3); }
+  .tabs button.on { color: var(--gold); border-color: var(--gold); background: rgba(60, 46, 20, .9); box-shadow: none; }
+  .pane { flex: 1 1 auto; min-height: 0; overflow-y: auto; border: 1px solid var(--edge); border-top-color: var(--gold); border-radius: 0 0 6px 6px; background: rgba(12, 10, 16, .7); padding: 8px; }
+  .sec { margin-bottom: 12px; } .sec:last-child { margin-bottom: 0; }
+  .sec h2 { margin: 2px 0 5px; }
+  .peoples { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .peoples button, .chips button, .row button { margin: 0; padding: 6px 9px; border-radius: 8px; }
+  .peoples button { padding: 7px 2px; }
+  .pane button.on { border-color: var(--gold); color: var(--gold); background: rgba(60, 46, 20, .9); box-shadow: none; }
+  .sw { display: flex; flex-wrap: wrap; gap: 7px; }
+  .sw button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .22); padding: 0; margin: 0; }
+  .sw button.on { border-color: var(--gold); box-shadow: 0 0 0 2px #0c0a10, 0 0 0 4px var(--gold); }
+  .sl { display: flex; align-items: center; gap: 10px; margin: 2px 0; font-size: 13px; }
+  .sl span { flex: 0 0 92px; color: var(--ink2); }
+  .sl input { flex: 1; min-width: 0; height: 24px; margin: 0; accent-color: var(--gold); }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .row button { flex: 1; }
+  .nm { flex: 1; min-width: 0; padding: 7px 9px !important; border-radius: 8px !important; }
+  .dice { flex: 0 0 42px !important; font-size: 16px !important; padding: 5px 2px !important; }
+  .foot { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
+  .foot button { margin: 0; padding: 6px 10px; } .foot .muted { margin-left: auto; text-align: right; }
+  #hint { position: fixed; left: 10px; top: 10px; z-index: 4; max-width: 300px; }
+  @media (max-width: 900px) { #ui { left: 6px; right: 6px; top: auto; bottom: 40px; width: auto; height: 46vh; } #hint, #ui > .muted { display: none; } }
+</style>
+</head>
+<body>
+<div id="hint" class="muted">Drag to turn them · wheel to zoom</div>
+<div id="ui" class="panel">
+  <h1>Character creator</h1>
+  <div id="who"></div>
+  <div class="muted">One of the eight peoples (<code>pages-src/shared/races.js</code>), rolled from a seed and then made your own, a tab at a time. What you change is laid over the roll; the die rolls another.</div>
+  <div class="tabs" id="tabs"></div>
+  <div class="pane" id="pane"></div>
+  <div class="foot"><button id="roll" title="The same people, everything else rolled again">🎲 Randomize</button><button id="copy" title="The line of code that makes this character">Copy code</button><span id="msg" class="muted"></span></div>
+</div>
+<script type="module">
+// Who you are: a people (shared/races.js — humans, or one of the seven fantasy folk), f/m, a body rolled from a seed
+// (raceLook) — and then made your own, a tab at a time: Race (the people, f/m, a name), Body (skin, build, height),
+// Face (which face, its shape, a beard), Eyes (colour, size, set), Hair (style and colour — or a furred, feathered or
+// scaled people's own: stripes, a face disc, a crest, or a lizard-folk woman's spines down her back and arms) and
+// Clothes (a human's wardrobe, piece by piece; another people's own clothes, rolled again). What you change is kept as
+// `custom` (raceLook's o.custom: checked there, laid over the seed's roll); the die rolls a new seed and clears it.
+// The Face, Eyes and Hair tabs bring the camera in on the head.
+//   ?race=orc&seed=123&fem=1&c=<custom, as JSON>     the page's address follows the character, so it can be shared
+import * as THREE from '../src/three.js';
+import { stage, MAT, esc, eyesOf } from './shared/stage.js';
+import { makePerson, pose } from '../src/people.js';
+import { SHAPES } from '../src/facemesh.js';
+import { updateAppendages } from '../src/appendages.js';
+import { RACES, RACE_IDS, FIGURE, WARDROBE, figHt, raceLook, raceName } from './shared/races.js';
+
+const $ = (id) => document.getElementById(id);
+const wide = () => innerWidth > 900;
+const S = stage({ target: [0, 1, 0], pitch: 0.1, dist: 6, fov: 30, offsetX: -190, groundR: 9, min: 0.5, max: 14 });
+const q = S.q;
+// a plinth in the lamp's light
+const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.15, 0.12, 40), new THREE.MeshLambertMaterial({ color: 0x4a3626 })); plinth.position.y = 0.06; plinth.receiveShadow = plinth.castShadow = true; S.scene.add(plinth);
+const trim = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.016, 8, 48), new THREE.MeshLambertMaterial({ color: 0x8a6a34 })); trim.rotation.x = Math.PI / 2; trim.position.y = 0.125; S.scene.add(trim);
+const PH = 0.12;
+
+const newSeed = () => 1 + ((Math.random() * 999983) | 0);
+const uniq = (a) => [...new Set(a)];
+const NAMES = { sidepart: 'Side part', topknot: 'Top knot', none: 'None', muttonchops: 'Mutton chops', vandyke: 'Van Dyke', chinstrap: 'Chin strap', longcoat: 'Long coat', hiviz: 'Hi-vis vest', longskirt: 'Long skirt', pencil: 'Pencil skirt' };
+const label = (v) => NAMES[v] || v.charAt(0).toUpperCase() + v.slice(1);
+const cleanName = (s) => String(s == null ? '' : s).replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 28);
+const TABS = [['race', 'Race'], ['body', 'Body'], ['face', 'Face'], ['eyes', 'Eyes'], ['hair', 'Hair'], ['clothes', 'Clothes']];
+const CLOSE = new Set(['face', 'eyes', 'hair']); // (the tabs the camera comes in on the head for)
+// (but not Hair for a lizard-folk woman: her spines are down her back and arms, so the camera stays back)
+const closeOn = () => CLOSE.has(st.tab) && !(st.tab === 'hair' && RACES[st.race].spineKinds && st.fem);
+// the sliders: each a face shape of the package's (facemesh.js SHAPES), kept -1..1 in custom.faceTweak
+const known = (list) => list.filter(([k]) => SHAPES.some((x) => x[0] === k));
+const FACE_SL = known([['headW', 'Head width'], ['jawW', 'Jaw'], ['chinLen', 'Chin'], ['cheekFull', 'Cheeks'], ['noseLen', 'Nose length'], ['noseW', 'Nose width'], ['noseUp', 'Nose upturn'], ['mouthW', 'Mouth'], ['upperLip', 'Upper lip'], ['lowerLip', 'Lower lip'], ['mouthCorners', 'Mouth corners'], ['browHeight', 'Brow height'], ['browThick', 'Brow weight'], ['browArch', 'Brow arch']]);
+const EYE_SL = known([['eyeSpacing', 'Spacing'], ['eyeHeight', 'Height'], ['eyeTilt', 'Tilt'], ['lidDroop', 'Lids']]);
+
+// ---- who's on the plinth
+let custom0 = {}; try { const c = JSON.parse(q.get('c') || '{}'); if (c && typeof c === 'object' && !Array.isArray(c)) custom0 = c; } catch (e) { /* not ours */ }
+const st = { race: RACES[q.get('race')] ? q.get('race') : 'human', fem: q.has('fem') ? q.get('fem') !== '0' : Math.random() < 0.5, seed: +q.get('seed') || newSeed(), custom: custom0, name: '', named: false, tab: TABS.some(([t]) => t === q.get('tab')) ? q.get('tab') : 'race' };
+if (q.get('name')) { st.name = cleanName(q.get('name')); st.named = !!st.name; }
+let body = null, L = null, dirty = false, builtAt = 0, spin = 0.4, turnHold = 0;
+const far = { y: 1, d: 6, p: 0.1 }, near = { y: 1.6, d: 2, p: 0.03 }, eye = new THREE.Vector3(), box = new THREE.Box3();
+const lookNow = () => raceLook(st.race, st.seed, { fem: st.fem, custom: st.custom });
+
+function embody() {
+  dirty = false; builtAt = performance.now();
+  if (body) body.removeFromParent();
+  L = lookNow(); body = makePerson(L, MAT); body.position.y = PH; body.rotation.y = spin; body.traverse((o) => { if (o.isMesh) o.castShadow = true; }); S.scene.add(body);
+  pose(body, 'idle', 0); body.updateWorldMatrix(true, true);
+  // the whole figure, measured; and the head (a goblin's is a third of them; an orc's sits two heads higher than a dwarf's)
+  box.setFromObject(body); const h = Math.max(1, box.max.y - PH);
+  far.y = PH + h * 0.5; far.d = h * 2.1 + 1.2; eyesOf(body, eye);
+  const head = body.userData.head; let size = h * 0.24;
+  if (head) { box.setFromObject(head); if (!box.isEmpty()) size = Math.max(0.2, Math.min(h * 0.6, Math.max(box.max.y - box.min.y, (box.max.x - box.min.x) * 0.8))); }
+  near.y = eye.y - size * 0.06; near.d = size * 2.7 + 0.2;
+}
+function rebuild() { embody(); if (!st.named) st.name = raceName(st.race, st.seed, st.fem); paint(); url(); }
+function url() {
+  const p = new URLSearchParams({ race: st.race, seed: st.seed, fem: st.fem ? 1 : 0 });
+  if (Object.keys(st.custom).length) p.set('c', JSON.stringify(st.custom)); if (st.named && st.name) p.set('name', st.name); if (q.get('look')) p.set('look', q.get('look'));
+  try { history.replaceState(null, '', '?' + p); } catch (e) { /* a file: address can't be rewritten (the built copy, opened without a server) */ }
+}
+
+// ---- the tabs
+const sec = (t, html) => `<div class="sec"><h2>${t}</h2>${html}</div>`;
+const chips = (k, list, cur) => `<div class="chips">${uniq(list).map((v) => `<button data-k="${k}" data-v="${esc(v)}" class="${v === cur ? 'on' : ''}">${esc(label(v))}</button>`).join('')}</div>`;
+const toggles = (k, list, on) => `<div class="chips">${list.map((v) => `<button data-tog="${k}" data-v="${esc(v)}" class="${on.includes(v) ? 'on' : ''}">${esc(label(v))}</button>`).join('')}</div>`;
+const swatches = (k, list, cur) => `<div class="sw">${uniq(list).map((c) => `<button data-k="${k}" data-v="${c}" style="background:${c}" class="${c === cur ? 'on' : ''}" aria-label="${c}" title="${c}"></button>`).join('')}</div>`;
+const slider = (k, name, min, max, val, tweak) => `<label class="sl"><span>${name}</span><input type="range" data-k="${k}"${tweak ? ' data-t="1"' : ''} min="${min}" max="${max}" step="${(max - min) / 40}" value="${val}"></label>`;
+const tweaks = (list) => list.map(([k, name]) => slider(k, name, -1, 1, st.custom.faceTweak?.[k] || 0, true)).join('');
+// the beards a people can be given (raceLook: a goblin never keeps one; a dwarf's is cropped short or plaited full)
+const beards = (rc) => (st.race === 'goblin' ? [] : st.race === 'dwarf' ? ['short', 'full'] : rc.beard.kinds);
+// what each people wears (raceLook's KIT)
+const KIT_NOTE = {
+  darkelf: 'A night-dark tunic to the knee under a violet tabard of glowing house-glyphs, bracers and tall boots.',
+  dwarf: 'A mail hauberk to the knee, steel on the shoulders, a war belt and a baldric, and a banded helm.',
+  goblin: 'A sleeveless rag of a tunic, patched and hacked off at the thigh, a strap and a pouch; bare arms, legs and feet.',
+  orc: 'A leather cuirass under crossed straps, great spiked pauldrons, a war belt hung with hide, and bracers.',
+  felari: 'A leather jerkin over a shirt, a pale cowl, belt, pouches and a strap, bracers and leg wraps; bare paws.',
+  strix: 'A scholar\'s robe to the shins, open over a pale under-robe, a capelet clasped at the throat, and a sash; talons.',
+  lizardfolk: 'Bare scaled hide, pale down the belly; a loincloth and a fringe of hide on a belt, wrist wraps, a necklace of teeth.',
+};
+const PANES = {
+  race: () => sec('People', `<div class="peoples">${RACE_IDS.map((r) => `<button data-r="${r}" class="${r === st.race ? 'on' : ''}">${esc(RACES[r].name)}</button>`).join('')}</div>`)
+    + sec('Gender', `<div class="row"><button data-f="1" class="${st.fem ? 'on' : ''}">Woman</button><button data-f="0" class="${st.fem ? '' : 'on'}">Man</button></div>`)
+    + sec('Name', `<div class="row"><input type="text" class="nm" maxlength="28" autocomplete="off" spellcheck="false" aria-label="name" value="${esc(st.name)}"><button class="dice" aria-label="another name" title="Another name">🎲</button></div>`),
+  body: (rc) => { const [a, b] = figHt(FIGURE[st.race], st.fem) || rc.body.ht;
+    return sec('Skin', swatches('skin', rc.skins, L.skin)) + sec('Build', chips('build', rc.body.builds, L.build)) + sec('Height', slider('ht', 'Height', a, b, L.ht)); },
+  face: (rc) => sec('Face', `<div class="chips"><button data-act="face">🎲 Another face</button><button data-act="noTweak">Reset the sliders</button></div>`) + sec('Shape', tweaks(FACE_SL))
+    + (beards(rc).length ? sec('Beard', chips('beard', ['none', ...beards(rc)], L.beard || 'none')) : ''),
+  eyes: (rc) => sec('Colour', swatches('eyeCol', rc.eyes, L.eyeCol))
+    + sec('Shape', slider('eyeSize', 'Size', 0.75, 1.25, st.custom.eyeSize || 1) + slider('irisSize', 'Iris', 0.75, 1.25, st.custom.irisSize || 1) + tweaks(EYE_SL)),
+  hair: (rc) => {
+    if (st.race === 'felari') return sec('Fur', chips('pattern', ['Striped', 'Plain'], L.feat.pattern ? 'Striped' : 'Plain')) + sec('Muzzle', swatches('muzzleCol', rc.muzzles || [], L.feat.muzzleCol));
+    if (st.race === 'strix') return sec('Face disc', swatches('discCol', rc.discs || [], L.feat.discCol));
+    if (rc.spineKinds && st.fem) return sec('Spines', chips('spines', rc.spineKinds, L.spines)) + sec('Spine colour', swatches('crestCol', rc.crests || [], L.spineCol || L.feat.crestCol));
+    if (rc.crestKinds) return sec('Crest', chips('crest', rc.crestKinds, L.feat.crest)) + sec('Crest colour', swatches('crestCol', rc.crests || [], L.feat.crestCol));
+    return sec('Style', chips('style', [...rc.hair.f, ...rc.hair.m, ...(rc.styles || [])], L.feat.crestHair || L.style)) + (rc.hairs ? sec('Colour', swatches('hair', rc.hairs, L.hair)) : '');
+  },
+  clothes: () => {
+    if (st.race !== 'human') return sec('Their own people\'s clothes', `<div class="muted" style="margin-bottom:8px">${esc(KIT_NOTE[st.race] || '')}</div><div class="chips"><button data-act="kit">🎲 Other colours and cut</button></div>`);
+    const W = WARDROBE, coat = L.coat || 'none';
+    return sec('Top', swatches('top', W.cloth, L.top))
+      + sec('Coat', chips('coat', W.coats, coat) + (coat !== 'none' ? `<div style="height:7px"></div>` + swatches('coatCol', [...W.cloth, '#3a3a3a', '#d8e020'], L.coatCol) : ''))
+      + sec('Legs', chips('legs', st.fem ? W.legs.f : W.legs.m, L.legs || 'trousers') + `<div style="height:7px"></div>` + swatches('bottom', W.cloth, L.bottom))
+      + sec('Shoes', swatches('shoes', W.shoes, L.shoes) + `<div style="height:7px"></div>` + toggles('boots', ['boots'], L.boots ? ['boots'] : []))
+      + sec('Hat', chips('hat', W.hats, L.hat || 'none'))
+      + sec('Extras', toggles('acc', W.extras, L.acc || []))
+      + sec('All of it', `<div class="chips"><button data-act="kit">🎲 Other clothes</button></div>`);
+  },
+};
+$('tabs').innerHTML = TABS.map(([id, t]) => `<button data-tab="${id}">${t}</button>`).join('');
+const pane = $('pane');
+function paint() {
+  for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === st.tab);
+  const top = pane.scrollTop; pane.innerHTML = PANES[st.tab](RACES[st.race]); pane.scrollTop = top;
+  $('who').textContent = `${st.name} · ${RACES[st.race].name}`;
+}
+// the wardrobe's own choices are dropped when the clothes are rolled again
+const WORN = ['top', 'bottom', 'shoes', 'coat', 'coatCol', 'legs', 'boots', 'hat', 'hatCol', 'acc'];
+
+// ---- the choices
+$('tabs').addEventListener('click', (e) => {
+  const t = e.target.closest('button')?.dataset.tab; if (!t || t === st.tab) return;
+  st.tab = t; if (closeOn()) { spin = 0; S.orbit.yaw = 0; } pane.scrollTop = 0; paint(); // (face on for the head's tabs; turning again for the rest)
+});
+pane.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (b.classList.contains('dice')) { st.named = false; st.name = raceName(st.race, newSeed(), st.fem); paint(); url(); return; }
+  if (d.r) { if (d.r === st.race) return; st.race = d.r; st.seed = newSeed(); st.custom = {}; } // (another people: another body, nothing of the last one's kept)
+  else if (d.f) { if ((d.f === '1') === st.fem) return; st.fem = d.f === '1'; delete st.custom.legs; }
+  else if (d.act === 'face') st.custom.faceSeed = newSeed();
+  else if (d.act === 'noTweak') { delete st.custom.faceTweak; delete st.custom.eyeSize; delete st.custom.irisSize; }
+  else if (d.act === 'kit') { for (const k of WORN) delete st.custom[k]; st.custom.kitSeed = newSeed(); }
+  else if (d.tog === 'boots') st.custom.boots = !L.boots;
+  else if (d.tog === 'acc') { const a = new Set(L.acc || []); if (a.has(d.v)) a.delete(d.v); else a.add(d.v); st.custom.acc = [...a]; }
+  else if (d.k === 'pattern') st.custom.pattern = d.v === 'Striped';
+  else if (d.k) st.custom[d.k] = d.v;
+  else return;
+  rebuild();
+});
+pane.addEventListener('input', (e) => {
+  const i = e.target; if (i.classList.contains('nm')) { st.named = true; st.name = cleanName(i.value); $('who').textContent = `${st.name} · ${RACES[st.race].name}`; url(); return; }
+  if (i.type !== 'range') return; const val = Math.round(+i.value * 1000) / 1000;
+  if (i.dataset.t) { const t = st.custom.faceTweak = { ...(st.custom.faceTweak || {}) }; if (val) t[i.dataset.k] = val; else delete t[i.dataset.k]; if (!Object.keys(t).length) delete st.custom.faceTweak; }
+  else st.custom[i.dataset.k] = val;
+  dirty = true;
+});
+pane.addEventListener('change', (e) => { if (e.target.type === 'range') url(); });
+pane.addEventListener('keydown', (e) => { e.stopPropagation(); });
+$('roll').onclick = () => { st.seed = newSeed(); st.custom = {}; rebuild(); }; // (the same people, the same sex: everything else rolled again)
+const say = (m) => { $('msg').textContent = m; clearTimeout(say.t); say.t = setTimeout(() => { $('msg').textContent = ''; }, 2400); };
+$('copy').onclick = async () => {
+  const o = [`fem: ${st.fem}`]; if (Object.keys(st.custom).length) o.push(`custom: ${JSON.stringify(st.custom)}`);
+  const code = `makePerson(raceLook('${st.race}', ${st.seed}, { ${o.join(', ')} }), material)`; console.log(code);
+  try { await navigator.clipboard.writeText(code); say('copied'); } catch { say('see the console'); }
+};
+
+// ---- the stage: the figure turns slowly on the plinth (drag turns the camera instead, and holds them still a moment);
+// the camera eases between the whole figure and the head
+S.renderer.domElement.addEventListener('pointerdown', () => { turnHold = 3; });
+function layout() { S.setOffset(-190, wide() ? 0 : Math.round(innerHeight * 0.24)); } // (out from under the panel: beside it, or above it on a narrow window)
+addEventListener('resize', layout); layout();
+let placed = false;
+S.onFrame((dt, t) => {
+  if (dirty && performance.now() - builtAt > 80) { embody(); $('who').textContent = `${st.name} · ${RACES[st.race].name}`; } // (a dragged slider: the body made again a dozen times a second, not on every input)
+  if (!body) return;
+  const close = closeOn(), to = close ? near : far, k = placed ? 1 - Math.exp(-dt * 7) : 1; placed = true;
+  if (S.dragged) turnHold = 3; else turnHold = Math.max(0, turnHold - dt);
+  if (close) spin += (0 - spin) * Math.min(1, dt * 6); else if (!turnHold) spin += dt * 0.35;
+  body.rotation.y = spin; pose(body, 'idle', t); updateAppendages(body, dt);
+  const O = S.orbit, narrow = wide() ? 1 : 1.9;
+  O.target.y += (to.y - O.target.y) * k;
+  if (!S.dragged) { O.dist += (to.d * narrow - O.dist) * k * (S.zoomed ? 0 : 1); O.pitch += (to.p - O.pitch) * k * (turnHold ? 0 : 1); }
+});
+S.renderer.domElement.addEventListener('wheel', () => { S.zoomed = true; }, { passive: true }); // (your own zoom is kept until the camera next moves in or out)
+$('tabs').addEventListener('click', () => { S.zoomed = false; });
+rebuild();
+window.__ok = true; window.__st = st; window.__look = () => L;
+</script>
+</body>
+</html>

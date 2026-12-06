@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Characters — moods</title>
+<link rel="stylesheet" href="shared/pages.css">
+<style>
+  #ui { left: 10px; top: 10px; width: 300px; max-height: calc(100vh - 60px); overflow: auto; }
+  #moods button, #exprs button { font-size: 12px; padding: 1px 7px; }
+  .tag { font-size: 12px; color: var(--lamp); text-align: center; }
+  .tag b { display: block; color: var(--ink); font: bold 12px 'Trebuchet MS', sans-serif; }
+</style>
+</head>
+<body>
+<div id="ui" class="panel">
+  <h1>Moods</h1>
+  <div class="muted">Faces as a game moves them (<code>src/moods.js</code>): each mood a palette of expressions it keeps shifting between, with blinks — never one frozen face. Or hold one expression (<code>src/expressions.js</code>) on everyone. Drag to turn them.</div>
+  <h2>Who</h2>
+  <div id="sets"><button data-s="peoples">The eight peoples</button><button data-s="humans">Humans</button></div>
+  <div style="margin-top:4px"><button id="reroll">🎲 Other faces</button><span id="seed" class="muted"></span></div>
+  <h2>Mood</h2>
+  <div id="moods"></div>
+  <h2>Or hold an expression</h2>
+  <div id="exprs"></div>
+  <h2>Distance</h2>
+  <div><button data-z="face" class="on" id="zFace">Faces</button><button data-z="body" id="zBody">Head to toe</button></div>
+</div>
+<script type="module">
+// ?set=peoples|humans  ?mood=calm|chat|…  ?expr=Smile  ?body  ?seed=<n>
+import * as THREE from '../src/three.js';
+import { stage, MAT, esc, eyesOf } from './shared/stage.js';
+import { makePerson, pose } from '../src/people.js';
+import { faceMood, setMoodEye, MOODS } from '../src/moods.js';
+import { EXPR } from '../src/expressions.js';
+import { updateAppendages } from '../src/appendages.js';
+import { RACES, RACE_IDS, raceLook } from './shared/races.js';
+
+const $ = (id) => document.getElementById(id);
+const S = stage({ target: [0, 0.9, 0], pitch: 0.06, fov: 20, offsetX: 150 });
+const q = S.q, SP = 0.72;
+let set = q.get('set') === 'humans' ? 'humans' : 'peoples', mood = MOODS[q.get('mood')] ? q.get('mood') : 'chat', expr = EXPR[q.get('expr')] ? q.get('expr') : null, body = q.has('body'), folk = [];
+let seed = +q.get('seed') || 7;
+// how a mood shows in a tail and wings (appendages.js moods)
+const TAIL = { calm: 'idle', chat: 'happy', duty: 'idle', startle: 'alert', panic: 'alert', cower: 'curl', hurt: 'sad', out: 'limp', dead: 'limp', alert: 'alert', confront: 'angry', hostile: 'angry' };
+
+function build() {
+  for (const f of folk) { f.g.removeFromParent(); S.unpin(f.tag); f.tag.remove(); } folk = [];
+  const looks = set === 'humans'
+    ? Array.from({ length: 8 }, (_, i) => { const L = raceLook('human', seed + i * 5, { fem: i % 2 === 0 }); return [L.name.split(' ')[0], L]; })
+    : RACE_IDS.map((k, i) => [RACES[k].name, raceLook(k, seed + i * 5)]);
+  looks.forEach(([name, L], i) => {
+    const g = makePerson(L, MAT); g.position.x = (i - (looks.length - 1) / 2) * SP; g.traverse((o) => { if (o.isMesh) o.castShadow = true; }); S.scene.add(g);
+    const tag = document.createElement('div'); tag.className = 'tag'; document.body.appendChild(tag);
+    folk.push({ g, name, tag, ph: i * 0.7, home: g.position.x });
+  });
+  for (const b of $('sets').children) b.classList.toggle('on', b.dataset.s === set);
+  $('seed').textContent = ` seed ${seed}`;
+  frame();
+}
+// head to toe: the line-up under one camera. Faces: each head in a tile of its own (scissored viewports)
+const tcam = new THREE.PerspectiveCamera(19, 1, 0.05, 20), hv = new THREE.Vector3(), R = S.renderer;
+function tiles() {
+  const x0 = innerWidth > 900 ? 320 : 0, W = innerWidth - x0, H = innerHeight, n = folk.length;
+  let best = null; for (let cols = 1; cols <= n; cols++) { const rows = Math.ceil(n / cols), s = Math.min(W / cols, H / rows / 1.12); if (!best || s > best.s) best = { cols, rows, s }; }
+  const { cols, rows, s } = best, ox = x0 + (W - cols * s) / 2, oy = (H - rows * s * 1.12) / 2;
+  return folk.map((f, i) => ({ f, x: ox + (i % cols) * s, y: oy + Math.floor(i / cols) * s * 1.12, s }));
+}
+function drawTiles(dt) {
+  R.setClearColor('#07070a'); S.look.begin(); // (every tile into the one look pass)
+  for (const T of tiles()) {
+    const { f, x, y, s } = T, pad = 6, vx = x + pad, vy = innerHeight - (y + s) + pad, vs = s - pad * 2;
+    S.look.viewport(vx, vy, vs, vs);
+    eyesOf(f.g, hv); if (f.g.userData.face?.eyes?.length) hv.y += 0.015;
+    const yaw = S.orbit.yaw, d = 1.5 * (f.g.userData.ht || 1);
+    tcam.aspect = 1; tcam.position.set(hv.x + Math.sin(yaw) * d, hv.y + 0.03, hv.z + Math.cos(yaw) * d); tcam.lookAt(hv.x, hv.y - 0.01, hv.z); tcam.updateProjectionMatrix();
+    S.scene.background = new THREE.Color('#141019'); R.render(S.scene, tcam);
+    f.tag.style.left = (x + s / 2) + 'px'; f.tag.style.top = (y + s - 4) + 'px'; f.tag.style.display = ''; f.tag.style.transform = 'translate(-50%, -100%)';
+  }
+  S.look.end(tcam, dt); S.scene.background = new THREE.Color('#07070a');
+}
+function frame() {
+  if (body) {
+    S.render = null; R.setScissorTest(false); R.setViewport(0, 0, innerWidth, innerHeight);
+    const SPX = SP * 1.4; folk.forEach((f, i) => { f.g.position.x = (i - (folk.length - 1) / 2) * SPX; f.tag.style.transform = ''; S.pin(f.tag, new THREE.Vector3(f.g.position.x, -0.08, 0.3)); });
+    S.orbit.target.set(0, 0.9, 0); S.orbit.pitch = 0.06; S.fit(folk.length * SPX + 0.3, 2.5, 1.08);
+  } else {
+    folk.forEach((f, i) => { f.g.position.x = i * 3; S.pins.delete(f.tag); }); // (far apart, so no one else is in a tile)
+    S.render = drawTiles;
+  }
+  $('zFace').classList.toggle('on', !body); $('zBody').classList.toggle('on', body);
+}
+for (const m of Object.keys(MOODS)) { const b = document.createElement('button'); b.textContent = m; b.dataset.m = m; $('moods').appendChild(b); }
+for (const e of Object.keys(EXPR)) { const b = document.createElement('button'); b.textContent = e; b.dataset.e = e; $('exprs').appendChild(b); }
+const mark = () => { for (const b of $('moods').children) b.classList.toggle('on', !expr && b.dataset.m === mood); for (const b of $('exprs').children) b.classList.toggle('on', b.dataset.e === expr); };
+$('moods').onclick = (e) => { if (e.target.dataset.m) { mood = e.target.dataset.m; expr = null; mark(); } };
+$('exprs').onclick = (e) => { if (e.target.dataset.e) { expr = e.target.dataset.e === expr ? null : e.target.dataset.e; if (!expr) for (const f of folk) f.g.userData.mood = null; mark(); } };
+$('sets').onclick = (e) => { if (e.target.dataset.s) { set = e.target.dataset.s; build(); } };
+$('reroll').onclick = () => { seed = 1 + Math.floor(Math.random() * 9999); build(); };
+$('zFace').onclick = () => { body = false; frame(); }; $('zBody').onclick = () => { body = true; frame(); };
+setMoodEye(0, 0);
+S.onFrame((dt, t) => {
+  for (const f of folk) {
+    pose(f.g, 'idle', t + f.ph); f.g.userData.tailMood = TAIL[mood] || 'idle'; updateAppendages(f.g, dt);
+    const F = f.g.userData.face;
+    if (expr) { if (F && F.set) { F.set(EXPR[expr]); } f.tag.innerHTML = `<b>${esc(f.name)}</b>${esc(expr)}`; }
+    else { faceMood(f.g, mood, dt); f.tag.innerHTML = `<b>${esc(f.name)}</b>${esc((f.g.userData.mood || {}).cur || '')}`; }
+  }
+});
+build(); mark();
+window.__ok = true;
+</script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Story Machine characters</title>
+<link rel="stylesheet" href="pages-src/shared/pages.css">
+<style>
+  html, body { overflow: auto; height: auto; min-height: 100%; }
+  body { background: radial-gradient(ellipse at 50% 0%, #2a2018 0%, #0c0a10 55%, #07070a 100%) fixed; }
+  main { max-width: 980px; margin: 0 auto; padding: 44px 20px 60px; }
+  h1 { margin: 0; font: bold 28px Georgia, serif; letter-spacing: 3px; text-transform: uppercase; color: var(--lamp); }
+  .lede { margin: 8px 0 28px; max-width: 700px; font-size: 16px; color: var(--ink2); }
+  h2 { margin: 30px 0 10px; font: 600 11px Consolas, Menlo, monospace; letter-spacing: 2px; text-transform: uppercase; color: var(--sys); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .card { display: block; padding: 16px 18px 15px; text-decoration: none; color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; transition: border-color .12s, transform .12s; }
+  .card:hover, .card:focus-visible { border-color: var(--gold); transform: translateY(-2px); outline: none; }
+  .card b { display: block; font: bold 18px Georgia, serif; color: #fff; }
+  .card b::after { content: ' ▸'; color: var(--gold); }
+  .card span { display: block; margin-top: 5px; font-size: 14px; color: var(--ink2); }
+  .card code { display: block; margin-top: 9px; font-size: 11.5px; color: var(--ink3); }
+  .small .card { padding: 11px 14px; } .small .card b { font-size: 15px; }
+  p.note { margin: 30px 0 0; font-size: 13px; color: var(--ink3); max-width: 760px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Story Machine characters</h1>
+  <p class="lede">Low-poly people for three.js games: sculpted, dressed bodies, faces with morph targets, expressions, lip-sync, moods, the people rig and its animation library. These pages show the package by itself, on eight sample peoples: humans and seven fantasy folk.</p>
+
+  <h2>The pages</h2>
+  <div class="cards">
+    <a class="card" href="pages/creator.html"><b>Character creator</b><span>Pick a people, then make one your own a tab at a time: body, face, eyes, hair and clothes.</span><code>people.js · facemesh.js · bodies.js · armour.js</code></a>
+    <a class="card" href="pages/talk.html"><b>Talking heads</b><span>A line said out loud and mouthed, from text, the browser's voice or your microphone.</span><code>lipsync.js · visemes.js · gaze.js</code></a>
+    <a class="card" href="pages/moods.html"><b>Moods</b><span>Faces that keep moving: a palette of expressions for each mood, or one held on everyone.</span><code>moods.js · expressions.js</code></a>
+    <a class="card" href="pages/anims.html"><b>Animation gallery</b><span>Every clip in the library and the combat set, played by all eight peoples side by side.</span><code>anims.js · rpg.js · animprops.js</code></a>
+    <a class="card" href="pages/styles.html"><b>Art styles</b><span>Thirteen screen looks over the same scene, from engraving to painted figurine. The one you pick is worn on every page.</span><code>pages-src/shared/looks.js</code></a>
+  </div>
+
+  <h2>Smaller tools</h2>
+  <div class="cards small">
+    <a class="card" href="pages/viewer.html"><b>Viewer</b><span>One plain person, any clip: the package's smoke test.</span></a>
+    <a class="card" href="pages/strip.html"><b>Gait strip</b><span>One cycle of a walk or a clip, frame by frame over a ground grid.</span></a>
+    <a class="card" href="pages/sheet.html?cat=melee&amp;n=8"><b>Contact sheet</b><span>Each clip as a row of frames.</span></a>
+  </div>
+  <p class="note">Open this file with a double-click: no server is needed. Each page in <code>pages/</code> is one file with the package and three.js inside it, built from <code>pages-src/</code> and <code>examples/</code> by <code>node tools/build-pages.mjs</code> (run it again after changing <code>src/</code> or a page). The eight peoples are sample data (<code>pages-src/shared/races.js</code>), kept out of <code>src/</code>: a game brings its own cast, races and gear.</p>
+</main>
+</body>
+</html>

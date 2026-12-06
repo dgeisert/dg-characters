@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Characters — talking heads</title>
+<link rel="stylesheet" href="shared/pages.css">
+<style>
+  #ui { left: 10px; top: 10px; width: 330px; max-height: calc(100vh - 60px); overflow: auto; }
+  #folk button { font-size: 12px; }
+  #lines { max-height: 38vh; overflow: auto; margin-top: 4px; }
+  #lines .ln { display: block; width: 100%; text-align: left; font-size: 12.5px; margin: 2px 0; }
+  #lines .ln code { color: var(--sys); margin-right: 4px; }
+  #free { display: flex; gap: 4px; margin-top: 6px; } #free input { flex: 1; min-width: 0; }
+  #sub { left: 50%; bottom: 74px; transform: translateX(-50%); max-width: min(760px, 70vw); text-align: center; font: 20px/1.4 Georgia, serif; text-shadow: 0 1px 3px #000; pointer-events: none; z-index: 4; position: fixed; }
+  #sub b { display: block; font: 700 12px 'Trebuchet MS', sans-serif; letter-spacing: 2px; text-transform: uppercase; color: var(--lamp); }
+  #meter { left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 3px; align-items: flex-end; height: 50px; padding: 6px 10px; }
+  #meter div { width: 34px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; font: 9px Consolas, Menlo, monospace; color: var(--ink3); }
+  #meter i { display: block; width: 100%; border-radius: 2px 2px 0 0; transition: height .05s; }
+</style>
+</head>
+<body>
+<div id="ui" class="panel">
+  <h1>Talking heads</h1>
+  <div class="muted">A line said out loud and mouthed (<code>src/lipsync.js</code>): the browser's voice with the mouth read from the spelling, the mouth alone, or the microphone, live. A game with a TTS service hands the same <code>Talker</code> its audio and timings. Drag to turn the head.</div>
+  <h2>Who</h2>
+  <div id="folk"></div>
+  <div style="margin-top:4px"><button id="reroll">🎲 Another face</button><select id="sex"><option value="">either</option><option value="f">female</option><option value="m">male</option></select><span id="seed" class="muted"></span></div>
+  <h2>Voice</h2>
+  <select id="engine"><option value="browser">the browser's voice</option><option value="off">mouth only (text)</option></select>
+  <h2>Lines</h2>
+  <div id="lines"></div>
+  <div id="free"><input type="text" id="text" placeholder="Type a line and press Enter…"><button id="sayIt">Say</button></div>
+  <div style="margin-top:6px"><button id="mic">🎙 Microphone</button><button id="hush">Hush</button><label class="muted"><input type="checkbox" id="mood" checked> listening face between lines</label></div>
+</div>
+<div id="sub"></div>
+<div id="meter" class="panel"></div>
+<script type="module">
+// ?who=<race id>  ?seed=<n>  ?say=<text>
+import * as THREE from '../src/three.js';
+import { stage, MAT, esc, eyesOf } from './shared/stage.js';
+import { makePerson, pose } from '../src/people.js';
+import { Talker, LiveLipSync } from '../src/lipsync.js';
+import { VISEME_NAMES, VISEME_COLOURS } from '../src/visemes.js';
+import { RACES, RACE_IDS, KIND, raceLook } from './shared/races.js';
+import { say, hush, audioCtx, hasVoice } from './shared/speak.js';
+
+const $ = (id) => document.getElementById(id);
+const S = stage({ target: [0, 1.6, 0], pitch: 0.03, fov: 18, dist: 1.6, min: 0.6, max: 8, offsetX: 170, ground: true });
+const q = S.q;
+const fill = new THREE.PointLight('#ffd8a0', 1.6, 6, 1.5); fill.position.set(0.6, 1.7, 1.6); S.scene.add(fill); // (a lamp held up to their face)
+// every people (shared/races.js), dressed by raceLook; the voice's pitch is the people's
+const PITCH = { human: 1, goblin: 1.3, orc: 0.72, dwarf: 0.82, felari: 1.12, strix: 1.05, lizardfolk: 0.88, darkelf: 1.02 };
+// lines that take the mouth through its shapes: greetings, the open vowels, the lips (p b m), the teeth (f v, th), the
+// rounded sounds (oo, w), sibilants, and some with feeling in them (expressions.js autoEx reads ! and ?)
+const LINES = [
+  ['vowels', 'Ah, I see. Oh, you do too.'],
+  ['lips', 'Pop a big bumblebee in my map bag, please.'],
+  ['teeth', 'Five very fine thieves think that this is theirs.'],
+  ['round', 'Who would choose blue shoes at noon?'],
+  ['hiss', 'She sells sea shells by the sea shore.'],
+  ['pangram', 'The quick brown fox jumps over the lazy dog.'],
+  ['happy', 'That is wonderful news! I could not be happier!'],
+  ['cross', 'No. Absolutely not. Put that down at once!'],
+  ['asking', 'Are you sure about this? Really sure?'],
+  ['long', 'Well now, if you had asked me yesterday I would have said it could not be done, but here we are, and I suppose somebody has to do it.'],
+];
+let seed = +q.get('seed') || 1 + Math.floor(Math.random() * 9999);
+function folkOf(id) {
+  const R = RACES[id], sx = $('sex').value, L = raceLook(id, seed, sx ? { fem: sx === 'f' } : {}), an = /^[aeiou]/i.test(R.name) ? 'an' : 'a';
+  return { name: L.name || R.name, people: R.name, look: L, voice: { family: id, pitch: PITCH[id] || 1 },
+    lines: [['hello', `Well met. I'm ${L.name || 'nobody'}, ${an} ${R.name}${KIND[id] ? ', one of the ' + KIND[id] : ''}.`], ...LINES] };
+}
+const WHO = {}; for (const id of RACE_IDS) WHO[id] = folkOf(id);
+let who = WHO[q.get('who')] ? q.get('who') : 'human', P = null, talker = null, live = null;
+
+for (const [id, W] of Object.entries(WHO)) { const b = document.createElement('button'); b.dataset.w = id; b.textContent = W.people; $('folk').appendChild(b); }
+for (const n of VISEME_NAMES) { const d = document.createElement('div'); d.innerHTML = `<i style="background:${VISEME_COLOURS[n] || '#888'};height:2px"></i>${n}`; d.dataset.v = n; $('meter').appendChild(d); }
+if (!hasVoice()) $('engine').value = 'off';
+
+const eye = new THREE.Vector3();
+function build() {
+  if (P) P.removeFromParent(); hush(); stopMic();
+  const W = WHO[who] = folkOf(who); $('seed').textContent = ` ${W.name} · seed ${seed}`; P = makePerson(W.look, MAT); P.traverse((o) => { if (o.isMesh) o.castShadow = true; }); S.scene.add(P);
+  pose(P, 'idle', 0); P.updateWorldMatrix(true, true);
+  const F = P.userData.face; talker = new Talker(F, P.userData.head, { smile: 0.2 });
+  eyesOf(P, eye);
+  S.orbit.target.set(0, eye.y - 0.06, 0); S.orbit.dist = 2.7 * (P.userData.ht || 1) * Math.max(1, (W.look.headScale || 1) / 1.1); // (back a little for the big-headed peoples)
+  $('lines').innerHTML = W.lines.map(([k, x], i) => `<button class="ln" data-i="${i}"><code>${esc(k)}</code>${esc(x)}</button>`).join('');
+  for (const b of $('folk').children) b.classList.toggle('on', b.dataset.w === who);
+  $('sub').innerHTML = '';
+}
+async function speak(text) {
+  stopMic(); const W = WHO[who];
+  $('sub').innerHTML = `<b>${esc(W.name)}</b>${esc(text)}`;
+  await say(text, W.voice || {}, talker, $('engine').value);
+  if ($('sub').textContent.endsWith(text)) setTimeout(() => { if (!talker.speaking) $('sub').innerHTML = ''; }, 900);
+}
+async function startMic() {
+  try {
+    const c = audioCtx(); await c.resume(); const st = await navigator.mediaDevices.getUserMedia({ audio: true });
+    live = { st, src: c.createMediaStreamSource(st) }; live.lip = new LiveLipSync(c, live.src); talker.listen(live.lip);
+    $('mic').classList.add('on'); $('sub').innerHTML = '<b>Microphone</b>Speak — the mouth follows you.';
+  } catch (e) { $('sub').innerHTML = `<b>Microphone</b>Not available here (${esc(e.message)}).`; }
+}
+function stopMic() { if (!live) return; for (const t of live.st.getTracks()) t.stop(); if (live.lip.dispose) live.lip.dispose(); live = null; if (talker) talker.stop(); $('mic').classList.remove('on'); }
+
+$('folk').onclick = (e) => { if (e.target.dataset.w) { who = e.target.dataset.w; build(); } };
+$('reroll').onclick = () => { seed = 1 + Math.floor(Math.random() * 9999); build(); };
+$('sex').onchange = () => build();
+$('lines').onclick = (e) => { const b = e.target.closest('.ln'); if (b) speak(WHO[who].lines[+b.dataset.i][1]); };
+$('sayIt').onclick = () => { const t = $('text').value.trim(); if (t) speak(t); };
+$('text').onkeydown = (e) => { if (e.key === 'Enter') $('sayIt').onclick(); };
+$('mic').onclick = () => (live ? stopMic() : startMic());
+$('hush').onclick = () => { hush(); talker && talker.stop(); stopMic(); $('sub').innerHTML = ''; };
+
+const bars = [...$('meter').children];
+S.onFrame((dt, t) => {
+  if (!P) return;
+  pose(P, 'idle', t * 0.6);
+  talker.expr = $('mood').checked && !talker.speaking ? { smile: 0.18, browUp: 0.08 } : null;
+  talker.update(dt);
+  const cur = talker.cur || {};
+  for (const d of bars) { const on = cur.vis === d.dataset.v && (talker.speaking); d.firstChild.style.height = (on ? 4 + 36 * Math.min(1, (cur.level ?? 0.6) + 0.2) : 2) + 'px'; d.style.color = on ? '#fff' : ''; }
+});
+build();
+if (q.get('say')) setTimeout(() => speak(q.get('say')), 400);
+window.__ok = true; window.__talk = () => talker;
+</script>
+</body>
+</html>

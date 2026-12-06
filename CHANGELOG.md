@@ -8,6 +8,12 @@ what a game has to call or pass (a renamed export, a new required `configure…`
 
 Nothing breaking. Everything is opt-in through `import './src/rpg.js'`.
 
+- **Pages** (`index.html`, `pages/`, `pages-src/`, `tools/build-pages.mjs`): the package shown by itself, with nothing
+  from a game and no server: `index.html` opens with a double-click and links to a character creator, talking heads,
+  moods, the animation gallery and the art styles (`pages-src/shared/looks.js`: The Night is Dark's screen looks), each
+  on eight sample peoples (`pages-src/shared/races.js`: that game's races as looks only, with no lore, stats, weapons
+  or gear tables). `pages/` is built from `pages-src/` and `examples/` by `node tools/build-pages.mjs` (esbuild, not
+  kept in the repo): one self-contained HTML file a page. Nothing in `src/` changes or imports them.
 - **Setting off without a slide** (`src/anims.js`): `anim.locomote(speed, { ph, plant: true })` starts the stride at
   phase `ph` with each foot where it stands now — the planted one stays on the ground as the body leaves, the other
   lifts from where it stood (no `ph`: the back foot steps first). For a game that eases its figure's speed up from 0.

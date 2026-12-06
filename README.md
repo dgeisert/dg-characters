@@ -124,6 +124,26 @@ timings: `MouthTrack.fromCues([{ t, viseme }])` (the package's, Oculus or Azure 
 `MouthTrack.fromJSON(j, audio)` so they can be baked offline or sent over the network. `new Talker(face, head, {
 clock, rng })` takes a clock (ms) and a random source for repeatable replays; `sayText(text, { start })` starts part way.
 
+### The pages
+
+Open `index.html` with a double-click: no server is needed. It links to the pages in `pages/`, each one HTML file with
+the package and three.js inside it:
+
+- `pages/creator.html`: a character creator (a people, then body, face, eyes, hair and clothes; Copy code gives the
+  `makePerson(raceLook(…))` line).
+- `pages/talk.html`: talking heads (the browser's voice, the mouth alone, or the microphone).
+- `pages/moods.html`: every mood and expression, on eight faces at once.
+- `pages/anims.html`: the animation gallery (every clip, the RPG set included, on all eight peoples).
+- `pages/styles.html`: the art styles (`pages-src/shared/looks.js`, a screen pass). The one picked is worn on every page.
+- `pages/viewer.html`, `strip.html`, `sheet.html`: the examples below, built the same way.
+
+`pages/` is built, not edited. The sources are `pages-src/` (and `examples/`): plain ES-module pages that also run as
+they are when the game is served (`/lib/characters/pages-src/creator.html`). After changing `src/` or a page, run
+`npm install --no-save esbuild` once and then `node tools/build-pages.mjs`.
+
+`pages-src/shared/races.js` is sample data, eight peoples as looks (humans and seven fantasy folk, from The Night is
+Dark, without that game's lore, stats, weapons or gear tables), with `raceLook(id, seed, { fem, custom })`.
+
 `examples/viewer.html` is a small working example. Serve the game and open `/lib/characters/examples/viewer.html`.
 `examples/strip.html` lays one cycle of a gait or a clip out frame by frame against a ground grid, for checking that
 feet stay planted (`strip.html?mode=walk&v=1.4`, `strip.html?clip=sneak`).

@@ -1,0 +1,29 @@
+/* The example pages' shared look: lamp-lit dark, violet murk, blue for what's selected. */
+:root { --bg: #07070a; --panel: rgba(20, 18, 26, .9); --edge: #5a4a7a; --ink: #e8e0cc; --ink2: #b8acc8; --ink3: #8a7ea0;
+  --sys: #5ab0ff; --sysbg: rgba(12, 32, 64, .86); --gold: #f2c45a; --lamp: #ffd8a0; --bad: #e8503a; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); font: 14px/1.4 Georgia, 'Times New Roman', serif; color: var(--ink); overflow: hidden; }
+canvas { display: block; }
+.panel { position: fixed; background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; padding: 10px 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); z-index: 5; }
+.panel h1 { margin: 0 0 3px; font: bold 15px Georgia, serif; letter-spacing: 2px; text-transform: uppercase; color: var(--lamp); }
+.panel h2 { margin: 10px 0 4px; font: 600 10.5px Consolas, Menlo, monospace; letter-spacing: 2px; text-transform: uppercase; color: var(--sys); }
+.muted { font-size: 12px; color: var(--ink3); }
+button, select, input[type=text], input[type=number] { font: inherit; font-size: 13px; background: #1e1a28; color: var(--ink); border: 1px solid var(--edge); border-radius: 4px; padding: 2px 8px; }
+button { cursor: pointer; margin: 2px 2px 2px 0; }
+button:hover { border-color: var(--sys); }
+button.on { background: var(--sysbg); border-color: var(--sys); color: #dff0ff; box-shadow: 0 0 8px rgba(90, 176, 255, .35); }
+button:disabled { opacity: .35; cursor: default; }
+input[type=range] { accent-color: var(--sys); }
+code { font: 12px Consolas, Menlo, monospace; color: var(--ink2); }
+kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; border: 1px solid var(--edge); border-bottom-width: 2px; border-radius: 3px; background: #1e1a28; font: 600 11px/1.4 Consolas, Menlo, monospace; text-align: center; }
+.scroll { position: absolute; transform: translate(-50%, 0); background: #efe2c2; color: #1a120a; font: bold 13px 'Trebuchet MS', sans-serif; padding: 2px 10px; border-radius: 3px; border: 2px solid #6a4a2a; white-space: nowrap; cursor: pointer; text-align: center; z-index: 3; user-select: none; }
+.scroll small { display: block; font: italic 11px Georgia, serif; color: #6a4a2a; font-weight: normal; }
+.scroll.on { background: #dff0ff; border-color: var(--sys); }
+.tag { position: absolute; transform: translate(-50%, 0); font: 600 11px Consolas, Menlo, monospace; color: #c8b8e8; text-shadow: 0 0 4px #000, 0 0 4px #000; white-space: nowrap; pointer-events: none; z-index: 3; }
+.hide { display: none !important; }
+/* the corner chips every page gets (shared/stage.js): back to the index, and the art style the page wears */
+.chip { position: fixed; z-index: 9; padding: 3px 11px; font: 600 12px Consolas, Menlo, monospace; letter-spacing: 1px; text-transform: uppercase; text-decoration: none; color: #dff0ff;
+  background: var(--sysbg); border: 1.5px solid var(--sys); border-radius: 3px; box-shadow: 0 0 12px rgba(90, 176, 255, .4); opacity: .85; }
+.chip:hover { opacity: 1; }
+.chip select { font: inherit; text-transform: none; letter-spacing: 0; background: transparent; border: 0; color: inherit; padding: 0 2px; max-width: 190px; }
+.chip select option { background: #1e1a28; }
