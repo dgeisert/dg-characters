@@ -18,6 +18,7 @@
 import * as THREE from './three.js';
 import { handShape, handFlex } from './people.js';
 import { PopFilter } from './popfilter.js';
+import { haftEnds } from './anims.js';
 
 // The game's arsenal, plugged in with registerWeapons() (the package knows how to hold things, not what a game's
 // guns are): models — id → { two (two-handed), muzzle, … } (Rum, Smoke & Lead: src/game/weaponmodels.js MODELS);
@@ -428,18 +429,40 @@ function poseBlow(P, W, s, H, fpm, gw, pitch = 0) {
     _qa.setFromEuler(_eu.set(PI / 2, 0, 0)).multiply(gw.obj.quaternion).invert(); // (the weapon in the hand's frame, as one hand holds it)
     P.setHandQ('R', _qb.copy(line).multiply(_qa));
   }
-  if (K.two) { const g2 = Array.isArray(K.two) ? kv(u, K.two)[0] : (MODELS[W.id] && MODELS[W.id].twoGap) ?? K.two, dd = dv || [0, 1, 0]; H('L', [r[0] + dd[0] * g2, r[1] + dd[1] * g2, r[2] + dd[2] * g2], { pole: pl, pose: 'grip' });
+  st.two = null; let g2 = 0;
+  if (K.two) { g2 = Array.isArray(K.two) ? kv(u, K.two)[0] : (MODELS[W.id] && MODELS[W.id].twoGap) ?? K.two; const dd = dv || [0, 1, 0]; H('L', [r[0] + dd[0] * g2, r[1] + dd[1] * g2, r[2] + dd[2] * g2], { pole: pl, pose: 'grip' });
     if (dv) P.turnHand('L', _v1.set(0.12, 0, 1).normalize(), _v2.fromArray(dv)); } // (its fist closed round the handle, the thumb along the line)
   else if (l) H('L', l, { pole: pl });
   // the safety net (as anims.js Animator.update): a shoulder or an elbow that still jumps — an arm turning faster than
   // any real one (110 rad/s; a fast cut is ~40) as the solver changes its mind — has the jump eased out over a few hundredths of a second
   // (popfilter.js, the same net as the Animator's: st.pf.count says how often it has fired)
-  (st.pf || (st.pf = new PopFilter(POP_JOINTS, { rate: POP_RATE, fade: POP_FADE }))).apply(P.R, dt);
+  const net = (st.pf || (st.pf = new PopFilter(POP_JOINTS, { rate: POP_RATE, fade: POP_FADE }))).apply(P.R, dt);
+  if (K.two && dv && gw && P.gripLine) {
+    // The second hand closes on the handle itself. Sent (as above) to the right hand's mark plus so far along the
+    // line, it closed on air beside it: a hand's mark is its middle, the weapon lies through the right hand's grip —
+    // 4 cm off the middle, and to the other side on the other hand — and the right hand is not always at its mark
+    // (the smear, a reach that falls short, the body in the way). So: the line through where the right hand's
+    // grip really is, the left fist's grip put on it (anims.js gripLine); where the left arm can't have it there
+    // (folded shut under its own shoulder, or out of reach) the right hand brings a hilt over (giveOf), and what is
+    // still lacking the weapon's line makes up, tipped to run through both grips (tiltToGrips: all a polearm needs).
+    // After the net, so that it is the hands as they are shown that the handle lies in: while the net is easing a
+    // jump out of the right arm, the right hand gives from where the net has it, not from its mark.
+    const T2 = st.two2 || (st.two2 = { g2: 0, o: { pole: null, pose: 'grip', slide: false, lo: 0, hi: 0 }, O: [0, 0, 0], d: [0, 0, 1], r: [0, 0, 0], base: [0, 0, 0], acc: [0, 0, 0], pr: null, pole: false });
+    const pole = !!(MODELS[W.id] && MODELS[W.id].pole), E = haftEnds(gw.obj), zh = gw.hold ? gw.hold.at[2] : 0, o = T2.o, B = P._hl.R, hR = P.R.handR;
+    o.pole = pl; o.slide = pole ? 'free' : false; // (a shaft runs through the front hand; a hilt is held where it's held)
+    o.lo = pole ? 0.1 : E[0] + 0.04 - zh; o.hi = pole ? Math.min(E[1] - 0.04 - zh, Math.max(g2, 0.1) + 0.3) : g2 < 0 ? -0.08 : E[1] - 0.04 - zh; if (o.hi < o.lo) o.hi = o.lo;
+    T2.g2 = g2; T2.d[0] = dv[0]; T2.d[1] = dv[1]; T2.d[2] = dv[2]; T2.pr = pr; T2.pole = pole; T2.acc[0] = T2.acc[1] = T2.acc[2] = 0;
+    if (net) { P.handMid('R', _v1); T2.base[0] = _v1.x; T2.base[1] = _v1.y; T2.base[2] = _v1.z; if (hR) P.forearmQ('R', _qd).multiply(hR.quaternion); }
+    else { T2.base[0] = B.x; T2.base[1] = B.y; T2.base[2] = B.z; } // (the right hand's mark as it was sent: seen from your own eyes, H moves it)
+    seatOff(P, T2, net ? (hR ? _qd : null) : line ? _qb.copy(line).multiply(_qa) : null, null, !pole);
+    if (line && tiltToGrips(P, T2)) line.premultiply(_qt);
+    st.two = T2; st.pf.shown(P.R); // (the arms as they are now shown: the net's next jump is eased from these)
+  }
   K.line = line; return K;
 }
 // the weapon's turn (person frame) with its +z along d and its edge (model frame: E, default +y) facing e
 const _ma = new THREE.Matrix4(), _mb = new THREE.Matrix4(), _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qline = new THREE.Quaternion(), _eu = new THREE.Euler();
-const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3();
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _qc = new THREE.Quaternion(), _qd = new THREE.Quaternion(), _ml = new THREE.Matrix4();
 function basis(d, e, E = [0, 1, 0]) {
   _v3.fromArray(d); _v2.fromArray(e); _v1.crossVectors(_v2, _v3); _ma.makeBasis(_v1, _v2, _v3);           // world: edge, line
   _v3.set(0, 0, 1); _v2.fromArray(E).normalize(); _v1.crossVectors(_v2, _v3); _mb.makeBasis(_v1, _v2, _v3); // model: E, +z
@@ -686,6 +709,54 @@ function wristPoseBlow(P, W, s, H, fpm, gw) {
 }
 const POP_JOINTS = ['armL', 'armR', 'elbowL', 'elbowR'], POP_RATE = 110, POP_FADE = 0.1; // (each joint on its own; eased out over a tenth of a second)
 
+// The second hand of a two-handed blow put back on the handle where the weapon lies *now* (its socket): for whoever
+// turns the weapon after poseArms has posed it (The Night is Dark's keepClear swings a blow's line clear of the
+// wielder's own head). Nothing to do for a weapon held in one hand.
+export function reseatOffHand(P, W) {
+  const st = P._blow, T2 = st && st.two, gw = P.P('w_' + W.id), hR = P.R.handR; if (!T2 || !gw || !P.gripLine) return false;
+  P.laidFrame(gw, _ml); _v1.set(0, 0, 1).transformDirection(_ml); T2.d[0] = _v1.x; T2.d[1] = _v1.y; T2.d[2] = _v1.z;
+  if (hR) P.forearmQ('R', _qd).multiply(hR.quaternion);
+  P.handMid('R', _v1); T2.base[0] = _v1.x; T2.base[1] = _v1.y; T2.base[2] = _v1.z; T2.acc[0] = T2.acc[1] = T2.acc[2] = 0; // (the right hand gives from where it is now)
+  seatOff(P, T2, hR ? _qd : null, gw, !T2.pole);
+  if (tiltToGrips(P, T2)) gw.socket.quaternion.premultiply(_qt);
+  if (st.pf) st.pf.shown(P.R);
+  return true;
+}
+// the left fist's grip on the handle's line (through the right hand's grip, along T2.d), T2.g2 along it; where the left
+// arm can't have it there, the right hand brings the handle over — a few goes, each by what was still lacking. qR: the
+// right hand's turn (person frame), asked of it again each time it moves; gw: the weapon, if it is already laid in
+// the hand (its socket goes with the right hand's grip).
+const GIVE_MAX = 0.2;
+// What the left hand still lacks after that, the weapon makes up: its line is tipped (about the right hand's grip) to
+// run through the left hand's grip too — a polearm is worked as a lever, and goes where its two hands send it; a hilt
+// only so far (a blade is pointed by the blow, not by where the pommel hand could get to). The tip into _qt; false
+// if there is none to speak of.
+const _qt = new THREE.Quaternion(), _qid = new THREE.Quaternion();
+function tiltToGrips(P, T2) {
+  P.handAt('L', _v1, _qc); const O = T2.O, sg = T2.g2 < 0 ? -1 : 1;
+  _v2.set((_v1.x - O[0]) * sg, (_v1.y - O[1]) * sg, (_v1.z - O[2]) * sg); const l = _v2.length(); if (l < 0.06) return false;
+  _v2.divideScalar(l); _v3.fromArray(T2.d); const ang = _v3.angleTo(_v2); if (ang < 2e-3) return false;
+  const max = T2.pole ? 0.6 : 0.3; _qt.setFromUnitVectors(_v3, _v2); if (ang > max) _qt.copy(_qid).slerp(_qc.setFromUnitVectors(_v3, _v2), max / ang);
+  _v3.applyQuaternion(_qt); T2.d[0] = _v3.x; T2.d[1] = _v3.y; T2.d[2] = _v3.z; return true;
+}
+const SEAT_J = ['armR', 'elbowR', 'handR', 'armL', 'elbowL', 'handL'], _sq = SEAT_J.map(() => new THREE.Quaternion());
+function seatOff(P, T2, qR, gw, give = true) {
+  const A = T2.acc, R = P.R; let was = Infinity;
+  for (let pass = 0; pass < 3; pass++) {
+    P.handAt('R', _v1, _qc); T2.O[0] = _v1.x; T2.O[1] = _v1.y; T2.O[2] = _v1.z;
+    const e = P.gripLine('L', T2.O, T2.d, T2.g2, T2.o, null);
+    // (a give that left the left hand further off than before — the right arm at the end of its own reach, flung
+    // somewhere the left can't follow — is taken back: the arms as they were before it)
+    if (pass && e > was + 0.002) { for (let i = 0; i < 6; i++) if (R[SEAT_J[i]]) R[SEAT_J[i]].quaternion.copy(_sq[i]); P.handAt('R', _v1, _qc); T2.O[0] = _v1.x; T2.O[1] = _v1.y; T2.O[2] = _v1.z; P._ge[0] = P._ge[1] = P._ge[2] = 0; break; }
+    if (!give || pass === 2 || P.giveOf('L') < 5e-4) break;
+    for (let i = 0; i < 6; i++) if (R[SEAT_J[i]]) _sq[i].copy(R[SEAT_J[i]].quaternion); was = e;
+    const G = P.give; A[0] += G[0]; A[1] += G[1]; A[2] += G[2];
+    const l = Math.hypot(A[0], A[1], A[2]); if (l > GIVE_MAX) { A[0] *= GIVE_MAX / l; A[1] *= GIVE_MAX / l; A[2] *= GIVE_MAX / l; }
+    G[0] = A[0]; G[1] = A[1]; G[2] = A[2]; P._gv = Math.min(l, GIVE_MAX);
+    P.giveTo('R', T2.base[0], T2.base[1], T2.base[2], T2.r); P.hand('R', T2.r, { pole: T2.pr }); if (qR) P.setHandQ('R', qR);
+  }
+  if (gw) gw.socket.position.set(T2.O[0], T2.O[1], T2.O[2]);
+}
 export function poseArms(P, W, s = {}) {
   const R = P.R; R.torso.updateMatrix();
   const id = W.id, M = MODELS[id] || {}, k = s.kick || 0, u = s.u || 0, mode = s.mode || 'aim';

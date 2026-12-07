@@ -107,6 +107,17 @@ const _q4 = new THREE.Quaternion(), _q5 = new THREE.Quaternion(), _q6 = new THRE
 const _A = new THREE.Vector3(), _B = new THREE.Vector3(), _C = new THREE.Vector3(), _D = new THREE.Vector3(), _E2 = new THREE.Vector3(), _F = new THREE.Vector3();
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const _gz = new THREE.Vector3();
+const _gp = new THREE.Vector3(), _gq = new THREE.Quaternion(), _gQ = new THREE.Quaternion(), _gd = new THREE.Vector3(), _go = new THREE.Vector3(), _gx = new THREE.Vector3(), _gf = new THREE.Vector3(), _gF = new THREE.Vector3(), _gb = new THREE.Vector3(), _gT = new THREE.Vector3(), _gR = new THREE.Vector3(), _gm = new THREE.Matrix4(), _gm2 = new THREE.Matrix4(), _ga3 = [0, 0, 0], _gt3 = [0, 0, 0], _gd3 = [0, 0, 0], _GD = [0, 0, 1], _GO = { lo: 0, hi: 0, pole: undefined, pose: undefined, sign: undefined, slide: undefined, off: undefined, turn: undefined, tw: undefined, body: undefined, play: undefined };
+// a held thing's ends along its own +z (the way a handle is built: animprops.js), found once from its geometry
+const _hb = new THREE.Box3(), _hv = new THREE.Vector3(), _hm = new THREE.Matrix4();
+export function haftEnds(obj) {
+  let E = obj.userData.haftEnds; if (E) return E;
+  let z0 = Infinity, z1 = -Infinity;
+  const walk = (o, M) => { const g = o.geometry, pos = g && g.attributes && g.attributes.position; if (o.isMesh && pos) for (let i = 0, n = pos.count; i < n; i += 1 + (n > 3000 ? 3 : 0)) { _hv.fromBufferAttribute(pos, i).applyMatrix4(M); if (Math.abs(_hv.x) < 0.035 && Math.abs(_hv.y) < 0.035) { if (_hv.z < z0) z0 = _hv.z; if (_hv.z > z1) z1 = _hv.z; } }
+    for (const ch of o.children) { ch.updateMatrix(); walk(ch, new THREE.Matrix4().multiplyMatrices(M, ch.matrix)); } };
+  walk(obj, new THREE.Matrix4());
+  return obj.userData.haftEnds = E = isFinite(z0) ? [z0, z1] : [-Infinity, Infinity];
+}
 const _rp = new THREE.Vector3(), _rq = new THREE.Quaternion(), _rm = new THREE.Matrix4(), _r1 = new THREE.Vector3(1, 1, 1), _rc = new THREE.Vector3(), _rpp = new THREE.Vector3(), _re = new THREE.Vector3();
 // the face points for a figure without a face of its own (the old box people), torso frame (Poser.face)
 const FACE0 = { lips: [0, 0.61, 0.1], chin: [0, 0.57, 0.1], nose: [0, 0.65, 0.12], brow: [0, 0.73, 0.1], eyes: [0, 0.69, 0.1],
@@ -253,7 +264,7 @@ const tw = (a, t = false) => ({ tw: a, t });
 // elbows a little forward and out from the default back-down-out pole (gestures held up in front of the chest)
 const POLE_FWD = [0.6, -0.55, -0.55], elb = (o = {}) => ({ ...o, pole: POLE_FWD });
 const _pa = new THREE.Vector3(), _pb = new THREE.Vector3();
-const _W0 = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
+const _W0 = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()], _W1 = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
 const _bp = new THREE.Vector3(), _bi = new THREE.Matrix4(), _bt = new THREE.Vector3(), _bE = new THREE.Vector3(), _bm = new THREE.Vector3(), _bo = new THREE.Vector3(), _b0 = new THREE.Vector3(), _bq = new THREE.Vector3();
 
 // ------------------------------------------------------------------ the poser
@@ -288,7 +299,7 @@ export class Poser {
     this.cache = new Map(); this.rootT = null;
     // the hands (people.js rig.handL / handR): a shape and a wrist bend each, set back to the clip's own every frame
     this.bulk = this.R.handL ? bulkOf(this.R.torso) : null; // (the sculpted figures; the old box people are left be)
-    this.hands = !!this.R.handL; this.aims = []; this.reaches = []; this._aimPool = []; this._reachPool = [];
+    this.hands = !!this.R.handL; this.aims = []; this.reaches = []; this.grips = []; this._aimPool = []; this._reachPool = []; this._gripPool = [];
     // sitting on a real seat (Animator.seat sets these before each pose; Poser.sit reads them): lift — how far the
     // hips go up (down, for the big) so they land on the seat whatever the figure's size; now — the clip's time, for
     // the swing of a dangling foot. sat: this pose was sat.
@@ -303,6 +314,7 @@ export class Poser {
     // sw, the swing's fraction or -1, z1, where it lands), from walk() and steps(); null for anything else. (The
     // Animator's feet: ground and footLock.) _gio: the gait's (people.js gaitIO), carrying locomote()'s planted feet.
     this.plant = null; this._gio = gaitIO(); this._sio = { L: { stance: false, x: 0, zp: 0, sw: -1, z1: 0 }, R: { stance: false, x: 0, zp: 0, sw: -1, z1: 0 } };
+    this._onHandle = false; this._hl = { L: { x: 0, y: 0, z: 0, o: NO, ok: false, q: new THREE.Quaternion() }, R: { x: 0, y: 0, z: 0, o: NO, ok: false, q: new THREE.Quaternion() } }; this._ge = [0, 0, 0]; this._gc = [0, 0, 0]; this.give = [0, 0, 0]; this._gv = 0;
     this.deferProps = false; this._ft = { s: 'L', leg: null, knee: null, pole: null, p: null, wv: 1, ux: 0, uy: 1, uz: 0, d: 0, pitch: 0, gq: 1 }; this._wa = 0.5; this._wm = 0.5; this._cd = 0.5;
     const R = this.R; this.limbs = { L: [R.armL, R.legL, 1, R.elbowL, R.kneeL], R: [R.armR, R.legR, -1, R.elbowR, R.kneeR] };
     this.useSet(this.propSet([]));
@@ -319,7 +331,7 @@ export class Poser {
     R.armL.rotation.z = 0.06; R.armR.rotation.z = -0.06;
     resetJoints(R); R.elbowL.rotation.x = R.elbowR.rotation.x = -0.1;
     if (this.hands) for (let i = 0; i < 2; i++) { const s = SIDES[i], d = this.handDef[s], h = R[NM[s].hand]; handShape(R, s, d.pose); handFlex(R, s, d.flex, d.dev); h.quaternion.setFromEuler(h.rotation); }
-    this.aims.length = 0; this.reaches.length = 0; this.sat = false; this.gph = null; this.plant = null;
+    this.aims.length = 0; this.reaches.length = 0; this.grips.length = 0; this._hl.L.ok = this._hl.R.ok = false; this.sat = false; this.gph = null; this.plant = null;
     torso.updateMatrix();
     this.rootT = null; this.free.clear(); this.set.mirror = this.mirror;
     for (const a of this.active) { this.applyHold(a); a.holder.position.fromArray(a.off); a.holder.rotation.set(a.rot[0], a.rot[1], a.rot[2]); a.holder.scale.setScalar(a.scale); a.obj.visible = true; a.socket.visible = true; }
@@ -379,6 +391,7 @@ export class Poser {
   handX(s, p, o, rch) {
     const L = this.limbs[s], arm = L[0], k = L[2], elbow = L[3], T = this.R.torso;
     _s.set(p[0], p[1], p[2]); if (o.t && !rch) _s.applyMatrix4(T.matrix);
+    if (!rch) { const r = this._hl[s], h = this.R[NM[s].hand]; r.x = _s.x; r.y = _s.y; r.z = _s.z; r.o = o; r.ok = true; if (h) r.q.copy(h.quaternion); } // (where the clip put it: a hand that must give for the other — solveGrips — gives from here)
     const pl = o.pole || POLE_ARM, pole = _bp.set(pl[0] * k, pl[1], pl[2]);
     // (with no pole from the clip, the elbow follows the hand the way a real one does: back and a little out while the
     // hand is down by the side or at the belly, coming round to down-and-out in front as the hand comes up in front
@@ -396,7 +409,7 @@ export class Poser {
   // where the clip asked towards out-down-forward until the elbow and the middle of the forearm clear the bulk
   clear(k, S, P, pole) {
     const T = this.R.torso, B = this.bulk; T.updateMatrix(); _bi.copy(T.matrix).invert();
-    _bt.copy(P).applyMatrix4(_bi); if (bulkPush(B, _bt, HAND_R)) P.copy(_bt).applyMatrix4(T.matrix);
+    _bt.copy(P).applyMatrix4(_bi); if (!this._onHandle && bulkPush(B, _bt, HAND_R)) P.copy(_bt).applyMatrix4(T.matrix); // (a hand on a handle goes where the handle is: pushed off it, it and the push only fight. The elbow still clears.)
     this.clearDepth(k, S, P, pole); const d0 = this._cd; if (d0 <= 0) return;
     _bo.set(k, -0.6, 0.35).normalize().applyQuaternion(T.quaternion); pole.normalize(); _b0.copy(pole);
     // how far to swing: how much of the way out from the clip's own pole is still in the body — each step counted in
@@ -649,6 +662,7 @@ export class Poser {
     const R = this.R;
     if (this.hands) this.alignHands();
     if (this.reaches.length) this.solveReaches();
+    if (this.grips.length) this.solveGrips();
     if (this.rootT) {
       // (stripRoot: the travel and the turn left to the game, which moves the figure by the Animator's rootDelta)
       const o = this.rootT, pv = o.pivot || ZERO3, k = this.stripRoot ? 0 : 1;
@@ -719,7 +733,7 @@ export class Poser {
       // elbow doesn't swing from one side of the arm to the other as the answer flips round)
       const wp = wrapA(phi), ex0 = (wp - clamp(wp, lo, hi)) * sm(PI - 0.05, PI - 0.7, Math.abs(wp));
       const ex = Math.sign(ex0) * Math.max(0, Math.abs(ex0) - 0.03);              // (a soft dead zone: no step where it starts)
-      if (it === 3 || ex === 0 || this.lod > 0) break;
+      if (it === 3 || ex === 0 || this.lod > 0 || this._onHandle) break; // (nor for a hand on a handle — gripAt: the elbow stays where the reach put it, and the forearm takes the roll)
       arm.updateMatrix(); el.updateMatrix(); _A.set(0, 0, 0).applyMatrix4(h.matrix).applyMatrix4(el.matrix).applyMatrix4(arm.matrix); // the wrist
       const ax = _B.subVectors(_A, arm.position); if (ax.lengthSq() < 1e-6) break; ax.normalize();
       const along = _C.set(0, 1, 0).applyQuaternion(_q).dot(ax);                  // how much of a turn about that line rolls the forearm
@@ -805,6 +819,140 @@ export class Poser {
     if (which === 'tips') out.set(c.x * 2, c.y * 2, c.z * 2);
     else out.set(c.x + (which === 'palm' ? -k : k) * 0.016, c.y, c.z); // (the palm faces the body as the arm hangs: −x on the left)
     return out.applyMatrix4(_rm);
+  }
+  // ------------------------------------------------------------ a second hand on what the other one holds
+  // A.hand puts the *middle* of a hand at a point; what holds a thing is the hand's grip — where its fingers close,
+  // a few centimetres off the middle and to a different side on each hand — and a held thing lies through the grip of
+  // the hand that has it, turned as that hand's wrist could manage. So a second hand sent to "the first hand's target
+  // plus so far along the line" closes on air beside the handle. These put the grip itself on the handle as it lies.
+  //
+  // gripAt: hand s's grip on p (person frame), the fist turned so the handle it closes on runs along d (sign 1: the
+  // thumb's end towards d; -1 away; 0 whichever is nearer). o: the hand's (pole, pose, tw). Returns how far short it
+  // fell (m): 0 unless the arm can't get there. ref (a Vector3, person frame): the knuckles' way of another hand on
+  // the same handle, to lie alongside.
+  gripAt(s, p, d = null, o = NO, sign = 1, ref = null) {
+    const k = s === 'L' ? 1 : -1, N = this.lod > 0 ? 2 : 4, h = this.R[NM[s].hand], H = this._hl[s], A0 = this.limbs[s][0].position; let cx = 0, cy = 0, cz = 0, e = 0; const sg = sign;
+    this._onHandle = true;
+    for (let i = 0; i < N; i++) { // (a fixed count, run right through: stopped early, the answer steps as the count changes)
+      this.handX(s, set3(_ga3, p[0] + cx, p[1] + cy, p[2] + cz), o, true);
+      if (d && h && i > 0) this.setHandQ(s, _gQ); // (the turn settled on the first pass, kept: found afresh each pass, it and the reach chase each other)
+      else if (d && h) {
+        // the fist's turn: the least that lays the handle along d, from the wrist as the clip left it (as A.aim's is:
+        // the least roll of the forearm, so the least call on the shoulder to make up what a forearm can't) — settled on
+        // this first pass, where the hand's middle is at the mark, and held to: found afresh as the reach is
+        // corrected, the turn and the reach chase each other round the handle
+        if (H.ok) h.quaternion.copy(H.q);
+        this.turnHand(s, _D.set(0.12 * k, 0, 1).normalize(), _gd.set(d[0], d[1], d[2]), sg);
+        this.forearmQ(s, _gQ).multiply(h.quaternion);
+      }
+      this.handAt(s, _gp, _gq);
+      const ex = p[0] - _gp.x, ey = p[1] - _gp.y, ez = p[2] - _gp.z; e = Math.hypot(ex, ey, ez);
+      cx += ex; cy += ey; cz += ez;
+      const cl = Math.hypot(cx, cy, cz); if (cl > 0.16) { cx *= 0.16 / cl; cy *= 0.16 / cl; cz *= 0.16 / cl; } // (out of reach: no further than a grip's offset can ever need)
+    }
+    this._onHandle = false; set3(this._ge, p[0] - _gp.x, p[1] - _gp.y, p[2] - _gp.z); set3(this._gc, _ga3[0], _ga3[1], _ga3[2]);
+    return e;
+  }
+  // t kept within lo..hi, each limit come up against softly (W wide): a hand sliding along a shaft that met its stop
+  // dead would jolt
+  slideClamp(t, lo = -Infinity, hi = Infinity) {
+    const W = 0.04; if (lo > hi) return 0.5 * (lo + hi);
+    if (lo > -Infinity) t = Math.max(lo, 0.5 * (t + lo + Math.sqrt((t - lo) * (t - lo) + W * W)) - 0.5 * W * Math.exp(-Math.max(0, t - lo) / W));
+    if (hi < Infinity) t = Math.min(hi, 0.5 * (t + hi - Math.sqrt((t - hi) * (t - hi) + W * W)) + 0.5 * W * Math.exp(-Math.max(0, hi - t) / W));
+    return t;
+  }
+  // a prop's own frame in the person's, as it lies in the hand that holds it right now (into out, a Matrix4)
+  heldFrame(a, out) {
+    this.handAt(a.side, _rp, _rq); a.base.updateMatrix(); a.holder.updateMatrix(); a.obj.updateMatrix();
+    return out.compose(_rp, _rq, _r1).multiply(a.base.matrix).multiply(a.holder.matrix).multiply(a.obj.matrix);
+  }
+  // …and as its socket has it (after updateProps, or laid along a line by whoever poses it: armpose's blows)
+  laidFrame(a, out) { a.socket.updateMatrix(); a.base.updateMatrix(); a.holder.updateMatrix(); a.obj.updateMatrix(); return out.copy(a.socket.matrix).multiply(a.base.matrix).multiply(a.holder.matrix).multiply(a.obj.matrix); }
+  // hand s's grip on a handle: the line through O (person frame) along the unit d, t metres along it. o: the hand's
+  // (pole, pose), and sign (the thumb's way: 1 along d, the default), slide (false: t exactly, reach or no — a hilt;
+  // 'free': always abreast of where the hand got to — a shaft that runs through the fist), lo / hi
+  // (how far the hand may slide, metres along from O), off ([x, y, z] added, person frame: a palm under a stock rather
+  // than round it). Returns how far short it fell.
+  gripLine(s, O, d, t, o = NO, ref = null) {
+    const f = o.off, lo = o.lo ?? -Infinity, hi = o.hi ?? Infinity, dd = o.turn === false ? null : d, sg = o.sign ?? 1;
+    t = this.slideClamp(t, lo, hi);
+    set3(_gt3, O[0] + d[0] * t + (f ? f[0] : 0), O[1] + d[1] * t + (f ? f[1] : 0), O[2] + d[2] * t + (f ? f[2] : 0));
+    // sliding: the hand is sent to its mark as any hand is, and closes on the handle abreast of where it got to. (An
+    // arm's reach runs out smoothly; worked out instead as the stretch of the line the arm can reach, the answer whips
+    // along the handle wherever the line only grazes that reach — and a spear held out to one side grazes it all the time.)
+    if (o.slide !== false) {
+      const k = s === 'L' ? 1 : -1, h = this.R[NM[s].hand], H = this._hl[s];
+      // (…its mark brought in to where the arm still has a little bend: the handle may lie a hand's breadth further
+      // out than the hand's middle, and at full stretch an elbow has no way to point)
+      const A0 = this.limbs[s][0].position, RM = (ARM_U + ARM_L) * 0.86; let tx = _gt3[0] - A0.x, ty = _gt3[1] - A0.y, tz = _gt3[2] - A0.z; const tl = Math.hypot(tx, ty, tz);
+      if (tl > RM) { const a = (ARM_U + ARM_L) * 0.045, q = (RM + a * (1 - Math.exp(-(tl - RM) / a))) / tl; tx *= q; ty *= q; tz *= q; }
+      this._onHandle = true; this.handX(s, set3(_ga3, A0.x + tx, A0.y + ty, A0.z + tz), o, true);
+      if (dd && h) { if (H.ok) h.quaternion.copy(H.q); this.turnHand(s, _D.set(0.12 * k, 0, 1).normalize(), _gd.set(d[0], d[1], d[2]), sg); }
+      this.handAt(s, _gp, _gq); this._onHandle = false;
+      t = this.slideClamp(t + ((_gp.x - _gt3[0]) * d[0] + (_gp.y - _gt3[1]) * d[1] + (_gp.z - _gt3[2]) * d[2]) * (o.slide === 'free' ? 1 : sm(0, 0.04, Math.max(0, tl - RM))), lo, hi); // (within easy reach: where it was asked, to the millimetre)
+      set3(_gt3, O[0] + d[0] * t + (f ? f[0] : 0), O[1] + d[1] * t + (f ? f[1] : 0), O[2] + d[2] * t + (f ? f[2] : 0));
+    }
+    return this.gripAt(s, _gt3, dd, o, sg, ref);
+  }
+  // hand s closes on prop id — the one the other hand holds — z metres along it from where that hand has it (the
+  // prop's +z: towards its business end; − towards the butt): a second hand on a hilt, a haft, a shaft. Solved in
+  // finish, once the holding hand has its turn, so the fist lands on the handle as it really lies. o: as gripLine
+  // (lo / hi from the holding hand too). w (0..1) eases it in from wherever the clip put the hand (A.hand, first).
+  // id null: whatever the other hand holds. The hand closes as the holding hand's has (o.pose for another shape).
+  grip2(s, id, z, o = NO, w = 1) {
+    if (w <= 0.001) return this;
+    const n = this.grips.length, g = this._gripPool[n] || (this._gripPool[n] = { s: 'L', id: '', z: 0, o: NO, w: 1 });
+    g.s = s; g.id = id; g.z = z; g.o = o; g.w = Math.min(1, w); this.grips.push(g); return this;
+  }
+  // After gripAt / gripLine for hand s: how far the *handle* would have to come for that hand to have it properly, into
+  // this.give (person frame), and its length — nothing while the hand is on it with room to spare. Two things ask for
+  // it: the hand fell short (out of reach, and nowhere left to slide), and the hand is in so close under its own
+  // shoulder that the arm is folded shut (no good way for the elbow to turn: it flips round the arm from one frame to
+  // the next). Both hands on one thing is the thing to keep: the hand that has it brings it over (solveGrips; armpose).
+  giveOf(s) {
+    this._gv = 0;
+    const S = this.limbs[s][0].position, c = this._gc, e = this._ge, G = this.give;
+    let x = c[0] - S.x, y = c[1] - S.y, z = c[2] - S.z; const dist = Math.hypot(x, y, z) || 1e-6, n = Math.max(0, 0.275 - dist), push = n * n / (n + 0.02) * 1.15 / dist;
+    x = x * push - e[0]; y = y * push - e[1]; z = z * push - e[2];
+    const l = Math.hypot(x, y, z), k = l > 0.14 ? 0.14 / l : 1;
+    set3(G, x * k, y * k, z * k); return this._gv = l * k;
+  }
+  // the middle of hand s as the arm has it (the end of the reach: what A.hand's mark is for), person frame
+  handMid(s, out) { const L = this.limbs[s], arm = L[0], el = L[3]; arm.updateMatrix(); el.updateMatrix(); return out.set(0, -ARM_L, 0).applyMatrix4(_m2.multiplyMatrices(arm.matrix, el.matrix)); }
+  // where to send the holding hand hs so that the handle comes over by this.give (after giveOf): from its own mark
+  // (x, y, z) — or, where that mark was beyond its own reach, from the end of that reach: a mark 10 cm past the reach
+  // brought 6 cm nearer moves the hand not at all. (Eased from the one to the other as the give grows from nothing,
+  // so there is no step where it starts.) Into out ([x, y, z]).
+  giveTo(hs, x, y, z, out, w = 1) {
+    const G = this.give, S = this.limbs[hs][0].position, dx = x - S.x, dy = y - S.y, dz = z - S.z, d = Math.hypot(dx, dy, dz), RM = (ARM_U + ARM_L) * 0.985;
+    const k = d > RM ? (1 - RM / d) * sm(0, 0.02, this._gv) : 0;
+    return set3(out, x + G[0] * w - dx * k, y + G[1] * w - dy * k, z + G[2] * w - dz * k);
+  }
+  solveGrips() {
+    for (const g of this.grips) {
+      let a = g.id ? this.byId.get(g.id) : null;
+      if (!g.id) for (const b of this.active) if (b.mode === 'hand' && b.hold && b.side !== g.s && !b.to && b.kind !== 'fx') { a = b; break; } // (no id: whatever the other hand holds)
+      if (!a || a.mode !== 'hand' || a.side === g.s || this.free.has(a.id)) continue;
+      const L = this.limbs[g.s], arm = L[0], el = L[3], h = this.R[NM[g.s].hand], w = g.w, hh = this.R[NM[a.side].hand];
+      if (!g.o.pose && a.hold) this.shape(g.s, a.hold.pose, w); // (closed round it, as the hand that has it is)
+      if (w < 1) { _W1[0].copy(arm.quaternion); _W1[1].copy(el.quaternion); if (h) _W1[2].copy(h.quaternion); } // (not _W0: alignHands' own, and it runs below)
+      // the handle's ends (the prop's own, half a fist in from each), from where the holding hand has it
+      const E = haftEnds(a.obj);
+      for (let pass = 0; pass < 2; pass++) {
+        // (where along it the holding hand is: its grip, in the prop's own frame — a clip may slide or turn the thing in the fist: off, rot)
+        this.heldFrame(a, _gm); this.handAt(a.side, _gp, _gq); const zh = _gp.applyMatrix4(_gm2.copy(_gm).invert()).z;
+        const lo = Math.max(g.o.lo ?? -Infinity, E[0] + 0.04 - zh), hi = Math.min(g.o.hi ?? Infinity, E[1] - 0.04 - zh);
+        _go.set(0, 0, zh).applyMatrix4(_gm); _gx.set(0, 0, 1).transformDirection(_gm);
+        if (hh) { this.forearmQ(a.side, _gq); _gR.set(0, -1, 0).applyQuaternion(_gq.multiply(hh.quaternion)); }
+        _GO.lo = lo; _GO.hi = Math.max(lo, hi); _GO.pole = g.o.pole; _GO.pose = g.o.pose; _GO.sign = g.o.sign; _GO.slide = g.o.slide; _GO.off = g.o.off; _GO.turn = g.o.turn; _GO.tw = g.o.tw; _GO.body = g.o.body; _GO.play = g.o.play;
+        this.gripLine(g.s, set3(_gd3, _go.x, _go.y, _go.z), _gx.toArray(_GD), g.z, _GO, hh ? _gR : null);
+        // (the holding hand gives, once: brought over by what the other lacked, its own turn asked for again)
+        const r = this._hl[a.side]; if (pass || !r.ok || g.o.give === false || this.giveOf(g.s) < 5e-4 || this.lod > 0) break;
+        // (from the wrist as the clip had it: the turns asked of a hand are the least from where it is, so asked again of a hand already turned they come out another way round the handle)
+        this.giveTo(a.side, r.x, r.y, r.z, _gt3, w); if (hh) hh.quaternion.copy(r.q); this.handX(a.side, _gt3, r.o, true); this.alignHands();
+      }
+      if (w < 1) { const e = w * w * (3 - 2 * w); arm.quaternion.copy(_W1[0].slerp(arm.quaternion, e)); el.quaternion.copy(_W1[1].slerp(el.quaternion, e)); if (h) h.quaternion.copy(_W1[2].slerp(h.quaternion, e)); }
+    }
   }
   // each reach: find the hand target that puts the contact point on its spot (the hand's turn, the grip and the prop
   // all move it), then blend there from `from` by k

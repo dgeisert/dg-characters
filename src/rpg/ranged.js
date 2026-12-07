@@ -181,6 +181,9 @@ const xbBody = (A, o = {}) => { A.body({ y: 0.9 + (o.dy || 0), ry: -0.22 - 0.16 
 const XB_BUTT = 0.21;
 // the crossbow along d, upright (the prod level, the trigger fist's palm in towards the stock)
 const xbPoint = (A, d) => A.orient(R, d, nrm(cross(thumbUp(d), d)));
+// the fore hand under the tiller, 20 cm ahead of the trigger fist: closed on the stock itself, where the trigger hand's
+// wrist really has it (anims.js grip2) — sent to a mark beside where the stock was meant to be, it hung 2–5 cm off it
+const XB_FORE = { slide: false, pole: [0.4, -1, 0.2] }, xbFore = (A, w = 1) => A.grip2(L, 'xbow', 0.2, XB_FORE, w);
 const xbAim = (A, pitch = 0) => {
   const e = A.face('eyes'), sh = A.toBody([-0.15, 0.46, 0.0]), eye = A.toBody([e[0], e[1], e[2]]);
   const butt = [sh[0] + 0.045, Math.min(eye[1] - 0.07, sh[1] + 0.17), Math.max(sh[2] + 0.07, eye[2] - 0.02)];
@@ -192,7 +195,7 @@ defineClip('crossbow_idle', { name: 'Crossbow: ready', cat: 'ranged', dur: 2.4, 
   face: [[0, 'Stern', 0.6]], desc: 'Spanned and loaded, the crossbow held low across the hips, nose down, finger off the trigger.' }, (A, u) => {
   xbBody(A, { dy: 0.005 * osc(u, 2) });
   A.hand(R, add(XB_REST_R, [0, 0.008 * osc(u, 1), 0])); A.hand(L, add(XB_REST_L, [0.004 * osc(u, 1, 0.3), 0.01 * osc(u, 1), 0]));
-  xbPoint(A, XB_REST_F); A.pull('xbow', 1);
+  xbPoint(A, XB_REST_F); A.pull('xbow', 1); xbFore(A);
 });
 
 defineClip('crossbow_aim', { name: 'Crossbow: aim', cat: 'ranged', dur: 2.4, role: 'crossbowman', props: XB_PROPS, cam: { yaw: 1.2 }, lockFeet: true,
@@ -200,7 +203,7 @@ defineClip('crossbow_aim', { name: 'Crossbow: aim', cat: 'ranged', dur: 2.4, rol
   xbBody(A, { f: 1, dy: 0.004 * osc(u, 1) });
   const [r, l, d] = xbAim(A), b = 0.004 * osc(u, 1);
   A.hand(R, add(r, [0, b, 0]), { pole: [1, -0.6, 0.1] }); A.hand(L, add(l, [0.002 * osc(u, 3), b + 0.002 * osc(u, 5), 0]), { pole: [0.4, -1, 0.2] });
-  xbPoint(A, d); A.pull('xbow', 1);
+  xbPoint(A, d); A.pull('xbow', 1); xbFore(A);
 });
 
 defineClip('crossbow_fire', { name: 'Crossbow: shoot', cat: 'ranged', dur: 1.7, loop: false, role: 'crossbowman', props: XB_PROPS, cam: { yaw: 1.2 }, lockFeet: true,
@@ -213,7 +216,7 @@ defineClip('crossbow_fire', { name: 'Crossbow: shoot', cat: 'ranged', dur: 1.7, 
   const kr = [0, 0.02 * kick, -0.05 * kick], kl = [0, 0.04 * kick, -0.05 * kick];
   A.hand(R, add(lerp(XB_REST_R, r, up), kr), { pole: lerp([0.35, -0.55, -1], [1, -0.6, 0], up) });
   A.hand(L, add(lerp(XB_REST_L, l, up), kl), { pole: [0.3, -1, 0] });
-  xbPoint(A, nrm(lerp(XB_REST_F, d0, up))); A.pull('xbow', u < LO ? 1 : 0);
+  xbPoint(A, nrm(lerp(XB_REST_F, d0, up))); A.pull('xbow', u < LO ? 1 : 0); xbFore(A);
   const tf = (u - LO) * 1.7;
   if (u >= LO && tf < 0.09) { const d = d0, p = add(add(r, [0, 0.105, 0]), d, 0.14 + 60 * tf); A.place('bolt', p, [-Math.asin(d[1]), Math.atan2(d[0], d[2]), 0]); }
   else if (u >= LO) A.show('bolt', false);

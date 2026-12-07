@@ -8,6 +8,34 @@ what a game has to call or pass (a renamed export, a new required `configure…`
 
 Nothing breaking. Everything is opt-in through `import './src/rpg.js'`.
 
+- **Both hands on the weapon** (`src/anims.js`, `src/armpose.js`, `src/rpg/kit.js`): a second hand on a hilt, a haft
+  or a stock was sent to "the first hand's mark plus so far along the line", and closed on air beside the handle: a
+  hand's mark is its *middle*, a held thing lies through the *grip* of the hand that has it (4 cm off the middle, and
+  to the other side on the other hand), turned as far as that hand's wrist could manage, and the first hand is not
+  always at its mark. Measured with the new `tools/handcheck.mjs`: the greatsword's left hand 5 cm off the hilt on
+  guard and up to 18 cm in a cleave, the spear's 12–24 cm off the shaft throughout; in The Night is Dark's blows
+  (`poseArms`) 6–8 cm on guard and 15–40 cm through a swing. Now on the handle's own axis, to the millimetre on guard
+  and within a few centimetres for a frame or two of the wildest follow-through.
+  - `Poser.gripAt(side, p, d, o, sign)` puts a hand's **grip** on a point, the fist turned so the handle runs along
+    `d`; `gripLine(side, O, d, t, o)` on a line, `t` along it (`slide: false` a hilt, `'free'` a shaft that runs
+    through the fist; `lo` / `hi` its ends); `grip2(side, id, z, o, w)` from a clip — hand `side` closes on the prop
+    the other hand holds, `z` along it from that hand — solved in `finish()` once the holding hand has its turn.
+    Where the second arm can't have it (out of reach, or folded shut under its own shoulder, where an elbow has no
+    way to turn) the holding hand brings the thing over (`giveOf` / `giveTo`). `heldFrame` / `laidFrame`: a prop's
+    frame as the fist has it / as its socket has it. `haftEnds(obj)`: a handle's ends, from its geometry.
+  - `kit.js` `wield2` (greatsword, warhammer) and the new `wieldPole` (the spear: the shaft slides through the front
+    hand) use it; so do `cast_summon` (the left fist now *under* the right: above it, at the top of the hoist, it was
+    20 cm past the left arm's reach) and the crossbow's fore hand (`crossbow_idle` / `_aim` / `_fire`).
+  - `armpose.js` line blows (`MODELS[id].twoGap` / `pole`): the left fist is sat on the handle after the safety net,
+    from where the right hand's grip really is; a hilt's right hand gives (up to 20 cm), and what is still lacking the
+    weapon's line makes up, tipped to run through both grips (a polearm is worked as a lever: that is all it needs).
+    `reseatOffHand(P, W)` does it again for a game that turns the weapon after `poseArms` (The Night is Dark's
+    `keepClear`). `PopFilter.shown(rig)`: tell the net the rig was posed further after `apply()`.
+  - Nothing a game calls has changed; a game that keys two-handed blows gets the fix by updating. The wrist-pitch
+    blows (`BLOWS = 'wrist'`, Rum, Smoke & Lead) are as they were. Two-handed clips cost about twice what they did
+    to pose (~25 µs).
+- `tools/handcheck.mjs`: the gap between every hand's grip and the thing it holds, through every clip (what
+  `motioncheck.mjs` is to smoothness). `greatsword_sweep`'s left elbow keeps straight down (`P2L_SWEEP`).
 - **Pages** (`index.html`, `pages/`, `pages-src/`, `tools/build-pages.mjs`): the package shown by itself, with nothing
   from a game and no server: `index.html` opens with a double-click and links to a character creator, talking heads,
   moods, the animation gallery and the art styles (`pages-src/shared/looks.js`: The Night is Dark's screen looks), each

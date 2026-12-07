@@ -15,10 +15,22 @@ export const keyDir = (u, ks) => nrm(key(u, ks));
 
 // a weapon in hand s at p, its line along d (the thumb's end of the handle towards d, always)
 export function wield(A, s, p, d, o) { A.hand(s, p, o); A.aim(s, d, 'w+'); }
-// a haft in both hands: the right hand at p (nearer the head), the left gap further back down the line; both thumbs up it
+// a haft in both hands: the right hand at p (nearer the head), the left gap further back down the line; both thumbs up it.
+// The left is closed on the haft itself, where the right hand's wrist really has it (anims.js grip2): put at the right
+// hand's target less the gap, its grip sat a hand's breadth off the handle and further as the blow turned the wrist.
+// (Where the left arm can't have it there — out of reach, or folded shut under its own shoulder — the right hand brings it over.)
+const _G2 = { pole: undefined, slide: false }, _GP = { pole: undefined, lo: 0.1, slide: 'free' }; // (kept: nothing made per frame)
 export function wield2(A, p, d, gap = 0.16, oR, oL) {
   const n = nrm(d); A.hand(R, p, oR); A.hand(L, [p[0] - n[0] * gap, p[1] - n[1] * gap, p[2] - n[2] * gap], oL);
   A.aim(R, n, 'w+'); A.aim(L, n, 'w+');
+  _G2.pole = oL ? oL.pole : undefined; A.grip2(L, null, -gap, _G2);
+}
+// a shaft in both hands the other way about: the right hand back at p, the left gap further up towards the head, the
+// shaft free to slide through it (a spear, a staff hoisted in both fists). w eases the left hand on and off it.
+export function wieldPole(A, p, d, gap = 0.45, oR, oL, w = 1) {
+  const n = nrm(d); A.hand(R, p, oR); A.aim(R, n, 'w+');
+  if (w >= 1) { A.hand(L, [p[0] + n[0] * gap, p[1] + n[1] * gap, p[2] + n[2] * gap], oL); A.aim(L, n, 'w+'); }
+  _GP.pole = oL ? oL.pole : undefined; A.grip2(L, null, gap, _GP, w);
 }
 // the fighting stance: left foot forward, right back, knees soft, the body turned a little to the right
 // (o: dy, rx, ry, rz, x, z, wide — how far the feet are apart — and bob, a 0..1 rise of the heels for a bounce)

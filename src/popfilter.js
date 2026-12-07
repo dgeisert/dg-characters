@@ -26,6 +26,9 @@ export class PopFilter {
   // forget what was shown (the next frame is taken as it is)
   reset() { for (const e of this.J) { e.on = false; e.left = 0; } this.active = false; return this; }
   resetCounts() { this.count = 0; for (const n of this.names) this.counts[n] = 0; return this; }
+  // someone posed the rig further after apply() (armpose sits the second hand on the weapon's handle, and may bring the
+  // first over): what is in R now is what is shown, so the next jump is eased from this, not from what apply() left
+  shown(R) { for (let i = 0; i < this.J.length; i++) { const p = R[this.names[i]], e = this.J[i]; if (!p || !e.on) continue; e.out.copy(p.quaternion); e.op.copy(p.position); const inf = e.inf && p.userData.mesh ? p.userData.mesh.morphTargetInfluences : null; if (inf) e.oi.set(inf); } return this; }
   // the pose in R (a rig: R[name] are Object3Ds) as posed this frame, dt the frame's step: trips, then eases out.
   // Returns true if it changed anything (props riding the hands want placing again).
   apply(R, dt, live = true) {

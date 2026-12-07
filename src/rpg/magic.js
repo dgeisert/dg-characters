@@ -231,8 +231,9 @@ defineClip('cast_summon', { name: 'Staff: summon', cat: 'magic', dur: 2.4, loop:
   staffBody(A, 0, { rx: 0.25 * cr, dy: -0.07 * pos(cr), z: 0.06 * pos(cr), ry: 0.1 * pos(cr) });
   A.foot(L, [0.13, 0.02 + 0.05 * win(u, 0.3, 0.46, 0.08), 0.1 * ease(0.32, 0.48, u) * (1 - ease(0.78, 0.98, u))]);
   wield(A, R, h, d, { pole: [0.5, -0.6, -0.6] });
-  const on = ease(0.02, 0.24, u) * (1 - ease(0.66, 0.86, u)), lH = add(h, d, 0.17);
-  A.hand(L, lerp(STAFF_LH, lH, on), { pole: [0.5, -0.6, -0.6] }); A.aim(L, d, 'w+', false, on);
+  const on = ease(0.02, 0.24, u) * (1 - ease(0.66, 0.86, u)), lH = add(h, d, -0.17), pl = { pole: [0.5, -0.6, -0.6], slide: false }; // (the left fist under the right: above it, at the top of the hoist, it was 20 cm past the left arm's reach)
+  A.hand(L, lerp(STAFF_LH, lH, on), pl); A.aim(L, d, 'w+', false, on);
+  A.grip2(L, 'staff', -0.17, pl, sm(0.5, 1, on)); // (the last of the way onto the staff itself, a fist above the right)
   const f = ease(SUM_REL - 0.02, 0.62, u); A.size('rune', 0.05 + 1.15 * f); A.rot('rune', [0, TAU * 0.25 * u, 0]); A.show('rune', u > SUM_REL - 0.02 && u < 0.96);
 });
 

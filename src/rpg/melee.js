@@ -6,13 +6,14 @@
 // by a hair, the blade's line drags behind it and whips through (strike(), below). Each family's one-shots start and
 // end on its idle's guard, so idle → blow → idle chains with nothing to blend across.
 import * as THREE from '../three.js';
-import { defineClip, key, ease, win, sm, osc, cosc, pos, mag, peck, lerp, clamp, arc, L, R, wield, wield2, stance, shieldAt, dirOf, keyDir, nrm, add, CAM_FIGHT, CAM_WIDE, UP, DN, FW, PI, TAU } from './kit.js';
+import { defineClip, key, ease, win, sm, osc, cosc, pos, mag, peck, lerp, clamp, arc, L, R, wield, wield2, wieldPole, stance, shieldAt, dirOf, keyDir, nrm, add, CAM_FIGHT, CAM_WIDE, UP, DN, FW, PI, TAU } from './kit.js';
 
 const LEAD = 0.025, LAG = 0.02;
 const SWP = [0.4, -1, -0.3]; // the sword arm's elbow: down and a little out (where a cut keeps it, and never flips it)
 const LEAP_P = [0.6, -0.6, -0.4];
 const BSP = [1, -0.3, -0.3]; // (the backstab: the elbow up and out, over the plunge)
 const P2R = [0.6, -0.6, -0.4], P2L = [0.5, -1, 0.3]; // (both hands on a haft: the elbows out and down, the left one a little forward)
+const P2L_SWEEP = [0.5, -1, 0]; // (the flat sweep: straight down and out — wrapped round to the left at its end, with the hilt in the left fist where it really lies, a left elbow forward of that swings round the arm)
 const c01 = (x) => Math.max(0, Math.min(1, x));
 const tr = (u, t, v) => key(u, t.map((x, i) => [x, v[i]]));
 // a blow: K = { t: beats (u), r, d, b, f?, l?, lf? (the shield's facing), ld? (a left weapon's line) } — each a list
@@ -203,7 +204,7 @@ const SWEEP = {
   f: [G2.f, [0, 0], [-0.02, 0.03], [0.05, 0.04], [0.12, 0], [0.12, 0], [0.06, 0.03], G2.f],
 };
 defineClip('greatsword_sweep', { name: 'Greatsword: sweep', cat: 'melee', dur: 1.3, loop: false, role: 'barbarian', cam: CAM_FIGHT, props: GS2, events: [{ u: 0.47, ev: 'hit' }],
-  face: [[0, 'Focus'], [0.35, 'Snarl'], [0.95, 'Focus']], desc: 'Wound right round to the back, then the blade swung flat through everything in front, the hips leading it.' }, (A, u) => strike(A, u, SWEEP, { two: true, pR: P2R, pL: P2L, st: { wide: 1.15 } }));
+  face: [[0, 'Focus'], [0.35, 'Snarl'], [0.95, 'Focus']], desc: 'Wound right round to the back, then the blade swung flat through everything in front, the hips leading it.' }, (A, u) => strike(A, u, SWEEP, { two: true, pR: P2R, pL: P2L_SWEEP, st: { wide: 1.15 } }));
 // the whirlwind: round and round on the spot, the blade held out flat and leading
 defineClip('greatsword_spin', { name: 'Greatsword: whirlwind', cat: 'melee', dur: 0.9, role: 'barbarian', cam: CAM_WIDE, props: GS2, events: [{ u: 0.25, ev: 'hit' }, { u: 0.75, ev: 'hit' }],
   face: [[0, 'Yell']], desc: 'Spinning on the balls of the feet, the greatsword held out flat at waist height, round and round like a scythe.' }, (A, u) => {
@@ -288,7 +289,7 @@ defineClip('dagger_backstab', { name: 'Daggers: backstab', cat: 'melee', dur: 1.
 // left hand on a thrust, the right hand driving it
 const SPR = [{ id: 'spear', hand: R }];
 function spearAt(A, r, d, gap = 0.45) {
-  A.hand(R, r, { pole: SWP }); A.hand(L, add(r, d, gap), { pole: [0.3, -1, 0] }); A.aim(R, d, 'w+'); A.aim(L, d, 'w+');
+  wieldPole(A, r, d, gap, { pole: SWP }, { pole: [0.3, -1, 0] });
 }
 const GP = { r: [-0.2, 1.0, 0.08], d: nrm([0.12, 0.22, 1]), b: [-0.35, 0.12, -0.03, 0], f: [0, 0] };
 defineClip('spear_idle', { name: 'Spear: guard', cat: 'melee', dur: 2.2, role: 'spearman', cam: CAM_FIGHT, props: SPR, ...NEUT,

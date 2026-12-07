@@ -116,7 +116,10 @@ tintSpell(anim, '#ff7a2a');                    // spell light recoloured (fire, 
   `registerProps({ hand: { sword: (m) => … } })` (`animprops.js`).
 - Writing more: `defineClip(id, meta, fn)` and `addCategory(id, title, gaze)` (`anims.js`) add clips that every list
   and gallery picks up. `src/rpg/kit.js` has the helpers: `wield(A, side, p, dir)` holds a weapon with its line
-  pointed along `dir`, `wield2` puts both hands on a haft, then `shieldAt`, `bowAt` and `stance`.
+  pointed along `dir`, `wield2` puts both hands on a haft (`wieldPole`: a shaft that slides through the front hand),
+  then `shieldAt`, `bowAt` and `stance`. A second hand on what the other holds is `A.grip2(side, propId, z, o)` (z
+  metres along the prop from the holding hand): it puts the hand's grip on the handle as it really lies, not its
+  middle at a mark beside it — `A.hand` alone leaves it a hand's breadth off (`tools/handcheck.mjs` shows it).
 - `examples/viewer.html` groups clips by category (`viewer.html#sword_combo` opens one) and replays one-shots, with
   spell colours and mirroring. `node tools/sheet.mjs out.png "cat=melee&n=8"` renders a contact sheet with headless
   Chrome.
@@ -206,6 +209,7 @@ git switch main                  # a submodule starts on a detached HEAD; get on
 # …edit…
 node tools/selftest.mjs          # the package on its own: every clip on three bodies, every prop
 node tools/motioncheck.mjs       # how smoothly every clip moves: pops, kinks, loop seams, safety-net trips (or name some clips)
+node tools/handcheck.mjs         # are the hands on what they hold: the gap from each hand's grip to its prop, every clip
 git commit -am "Describe the change"
 git push
 cd ../..
